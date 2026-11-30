@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import uiam.p5g.R
@@ -19,12 +18,6 @@ class SettingsFragment : Fragment() {
     private lateinit var settingsManager: SettingsManager
     private var isUpdatingThemeUi = false
 
-    private val sampleIntervalOptions = listOf("1 second (High Accuracy)", "2 seconds (Recommended)", "5 seconds (Battery Saver)")
-    private val sampleIntervalValues = listOf(1, 2, 5)
-
-    private val throughputIntervalOptions = listOf("Manual Trigger Only (Recommended)", "Every 30 seconds", "Every 60 seconds", "Every 120 seconds")
-    private val throughputIntervalValues = listOf(0, 30, 60, 120)
-
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -38,21 +31,11 @@ class SettingsFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         settingsManager = SettingsManager.getInstance(requireContext())
 
-        setupSpinners()
         loadCurrentSettings()
         setupListeners()
     }
 
-    private fun setupSpinners() {
-        val sampleAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, sampleIntervalOptions)
-        binding.spinnerSampleInterval.adapter = sampleAdapter
-
-        val throughputAdapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, throughputIntervalOptions)
-        binding.spinnerThroughputInterval.adapter = throughputAdapter
-    }
-
     private fun loadCurrentSettings() {
-        // App Theme UI state
         updateThemeUi()
 
         binding.switchAutoGateway.isChecked = settingsManager.isGatewayAuto
@@ -64,27 +47,34 @@ class SettingsFragment : Fragment() {
         binding.etIperfPort.setText(settingsManager.iperfServerPort.toString())
         binding.etIperfDuration.setText(settingsManager.iperfDurationSec.toString())
 
-        val sampleIdx = sampleIntervalValues.indexOf(settingsManager.sampleIntervalSec).coerceAtLeast(0)
-        binding.spinnerSampleInterval.setSelection(sampleIdx)
+        binding.etSampleInterval.setText(settingsManager.sampleIntervalSec.toString())
 
-        val tpIdx = throughputIntervalValues.indexOf(settingsManager.throughputAutoIntervalSec).coerceAtLeast(0)
-        binding.spinnerThroughputInterval.setSelection(tpIdx)
+        val isPingEnabled = settingsManager.isPingEnabled
+        binding.togglePingModeGroup.check(
+            if (isPingEnabled) R.id.btnPingOn else R.id.btnPingOff
+        )
+        binding.tilPingInterval.visibility = if (isPingEnabled) View.VISIBLE else View.GONE
+        binding.etPingInterval.setText(settingsManager.pingIntervalSec.toString())
+
+        val isAutoThroughput = settingsManager.isThroughputAuto
+        binding.toggleThroughputModeGroup.check(
+            if (isAutoThroughput) R.id.btnIperfAuto else R.id.btnIperfManual
+        )
+        binding.tilThroughputInterval.visibility = if (isAutoThroughput) View.VISIBLE else View.GONE
+        binding.etThroughputInterval.setText(settingsManager.throughputAutoIntervalSec.toString())
     }
 
     private fun updateThemeUi() {
         isUpdatingThemeUi = true
         if (settingsManager.isDarkMode) {
             binding.toggleThemeGroup.check(R.id.btnThemeDark)
-            binding.btnToggleTheme.text = "Switch to Light Theme"
         } else {
             binding.toggleThemeGroup.check(R.id.btnThemeBright)
-            binding.btnToggleTheme.text = "Switch to Dark Theme"
         }
         isUpdatingThemeUi = false
     }
 
     private fun setupListeners() {
-        // Theme selection via toggle group
         binding.toggleThemeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (isUpdatingThemeUi || !isChecked) return@addOnButtonCheckedListener
             val targetDarkMode = (checkedId == R.id.btnThemeDark)
@@ -93,13 +83,26 @@ class SettingsFragment : Fragment() {
             }
         }
 
-        // Theme toggle button
-        binding.btnToggleTheme.setOnClickListener {
-            switchTheme(!settingsManager.isDarkMode)
-        }
-
         binding.switchAutoGateway.setOnCheckedChangeListener { _, isChecked ->
             binding.tilManualGateway.visibility = if (isChecked) View.GONE else View.VISIBLE
+        }
+
+        binding.togglePingModeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val isEnabled = (checkedId == R.id.btnPingOn)
+            binding.tilPingInterval.visibility = if (isEnabled) View.VISIBLE else View.GONE
+            if (!isEnabled) {
+                binding.tilPingInterval.error = null
+            }
+        }
+
+        binding.toggleThroughputModeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val isAuto = (checkedId == R.id.btnIperfAuto)
+            binding.tilThroughputInterval.visibility = if (isAuto) View.VISIBLE else View.GONE
+            if (!isAuto) {
+                binding.tilThroughputInterval.error = null
+            }
         }
 
         binding.btnSaveSettings.setOnClickListener {
@@ -110,11 +113,43 @@ class SettingsFragment : Fragment() {
     private fun switchTheme(darkMode: Boolean) {
         settingsManager.themeMode = if (darkMode) SettingsManager.THEME_DARK else SettingsManager.THEME_BRIGHT
         settingsManager.applyTheme()
-        val themeName = if (darkMode) "Dark Theme" else "Light Theme"
-        Toast.makeText(requireContext(), "Applied $themeName", Toast.LENGTH_SHORT).show()
     }
 
     private fun saveSettings() {
+        binding.tilSampleInterval.error = null
+        binding.tilPingInterval.error = null
+        binding.tilThroughputInterval.error = null
+
+        val sampleInterval = binding.etSampleInterval.text?.toString()?.trim()?.toIntOrNull()
+        if (sampleInterval == null || sampleInterval !in 1..360) {
+            binding.tilSampleInterval.error = "Enter a value between 1 and 360"
+            return
+        }
+
+        val pingEnabled = binding.togglePingModeGroup.checkedButtonId == R.id.btnPingOn
+        val pingInterval = if (pingEnabled) {
+            val parsed = binding.etPingInterval.text?.toString()?.trim()?.toIntOrNull()
+            if (parsed == null || parsed !in 1..360) {
+                binding.tilPingInterval.error = "Enter a value between 1 and 360"
+                return
+            }
+            parsed
+        } else {
+            settingsManager.pingIntervalSec
+        }
+
+        val isThroughputAuto = binding.toggleThroughputModeGroup.checkedButtonId == R.id.btnIperfAuto
+        val throughputInterval = if (isThroughputAuto) {
+            val parsed = binding.etThroughputInterval.text?.toString()?.trim()?.toIntOrNull()
+            if (parsed == null || parsed !in 1..3600) {
+                binding.tilThroughputInterval.error = "Enter a value between 1 and 3600"
+                return
+            }
+            parsed
+        } else {
+            settingsManager.throughputAutoIntervalSec
+        }
+
         settingsManager.isGatewayAuto = binding.switchAutoGateway.isChecked
         settingsManager.manualGatewayIp = binding.etManualGatewayIp.text?.toString()?.trim() ?: "10.45.0.1"
         settingsManager.gatewayTcpPort = binding.etGatewayTcpPort.text?.toString()?.toIntOrNull() ?: 5201
@@ -123,15 +158,11 @@ class SettingsFragment : Fragment() {
         settingsManager.iperfServerPort = binding.etIperfPort.text?.toString()?.toIntOrNull() ?: 5201
         settingsManager.iperfDurationSec = binding.etIperfDuration.text?.toString()?.toIntOrNull() ?: 10
 
-        val samplePos = binding.spinnerSampleInterval.selectedItemPosition
-        if (samplePos in sampleIntervalValues.indices) {
-            settingsManager.sampleIntervalSec = sampleIntervalValues[samplePos]
-        }
-
-        val tpPos = binding.spinnerThroughputInterval.selectedItemPosition
-        if (tpPos in throughputIntervalValues.indices) {
-            settingsManager.throughputAutoIntervalSec = throughputIntervalValues[tpPos]
-        }
+        settingsManager.sampleIntervalSec = sampleInterval
+        settingsManager.isPingEnabled = pingEnabled
+        settingsManager.pingIntervalSec = pingInterval
+        settingsManager.isThroughputAuto = isThroughputAuto
+        settingsManager.throughputAutoIntervalSec = throughputInterval
 
         Toast.makeText(requireContext(), "Settings saved successfully!", Toast.LENGTH_SHORT).show()
     }

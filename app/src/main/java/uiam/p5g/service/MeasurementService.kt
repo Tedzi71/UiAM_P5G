@@ -109,6 +109,12 @@ class MeasurementService : Service() {
         startForegroundNotification()
 
         collectionJob = serviceScope.launch {
+            var lastPingTime = 0L
+            var cachedLatencyMs = 0.0
+            var cachedJitterMs = 0.0
+            var cachedPacketLossPct = 0.0
+            var cachedProbeMethod = "Disabled"
+
             var lastThroughputTime = System.currentTimeMillis()
             var cachedDlMbps = 0.0
             var cachedUlMbps = 0.0
@@ -122,23 +128,38 @@ class MeasurementService : Service() {
                 // 2. Location
                 val location = locationProvider.lastKnownLocation
 
-                // 3. Gateway Target
-                val targetIp = if (settingsManager.isGatewayAuto) {
-                    val gwInfo = gatewayDetector.detectDefaultGateway()
-                    gwInfo.gatewayIp ?: settingsManager.manualGatewayIp
+                // 3. Gateway Target & 4. Latency / Jitter Probe
+                var targetIp = ""
+                if (settingsManager.isPingEnabled) {
+                    targetIp = if (settingsManager.isGatewayAuto) {
+                        val gwInfo = gatewayDetector.detectDefaultGateway()
+                        gwInfo.gatewayIp ?: settingsManager.manualGatewayIp
+                    } else {
+                        settingsManager.manualGatewayIp
+                    }
+
+                    val pingIntervalMs = settingsManager.pingIntervalSec * 1000L
+                    if (lastPingTime == 0L || (System.currentTimeMillis() - lastPingTime) >= pingIntervalMs) {
+                        val probeResult = pingProbe.executeProbe(
+                            targetIp = targetIp,
+                            tcpFallbackPort = settingsManager.gatewayTcpPort,
+                            probeCount = 2
+                        )
+                        cachedLatencyMs = probeResult.rttAvgMs
+                        cachedJitterMs = probeResult.jitterMs
+                        cachedPacketLossPct = probeResult.packetLossPct
+                        cachedProbeMethod = probeResult.probeMethod
+                        lastPingTime = System.currentTimeMillis()
+                    }
                 } else {
-                    settingsManager.manualGatewayIp
+                    cachedLatencyMs = 0.0
+                    cachedJitterMs = 0.0
+                    cachedPacketLossPct = 0.0
+                    cachedProbeMethod = "Disabled"
                 }
 
-                // 4. Latency / Jitter Probe
-                val probeResult = pingProbe.executeProbe(
-                    targetIp = targetIp,
-                    tcpFallbackPort = settingsManager.gatewayTcpPort,
-                    probeCount = 2
-                )
-
                 // 5. Periodic Throughput (if configured)
-                val autoThroughputInterval = settingsManager.throughputAutoIntervalSec
+                val autoThroughputInterval = if (settingsManager.isThroughputAuto) settingsManager.throughputAutoIntervalSec else 0
                 if (autoThroughputInterval > 0 &&
                     (System.currentTimeMillis() - lastThroughputTime) >= autoThroughputInterval * 1000L
                 ) {
@@ -180,10 +201,10 @@ class MeasurementService : Service() {
                     lteRsrq = radio.lteRsrq,
                     lteSinr = radio.lteRssnr,
                     gatewayIp = targetIp,
-                    gatewayLatencyMs = probeResult.rttAvgMs,
-                    gatewayJitterMs = probeResult.jitterMs,
-                    packetLossPct = probeResult.packetLossPct,
-                    probeMethod = probeResult.probeMethod,
+                    gatewayLatencyMs = cachedLatencyMs,
+                    gatewayJitterMs = cachedJitterMs,
+                    packetLossPct = cachedPacketLossPct,
+                    probeMethod = cachedProbeMethod,
                     iperfDlMbps = cachedDlMbps,
                     iperfUlMbps = cachedUlMbps
                 )
