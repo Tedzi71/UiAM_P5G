@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import org.json.JSONObject
 import uiam.p5g.data.model.MeasurementSample
+import uiam.p5g.data.model.QoeResult
 import uiam.p5g.data.model.TestSession
 import java.io.BufferedWriter
 import java.io.File
@@ -174,6 +176,101 @@ class ExportManager(private val context: Context) {
             ExportResult(true, file.absolutePath, uri)
         } catch (e: Exception) {
             ExportResult(false, "", null, e.message)
+        }
+    }
+
+    fun exportQoeResultToJson(result: QoeResult): ExportResult {
+        val fileName = "P5G_QoE_${result.id}_${fileDateFormat.format(Date(result.timestamp))}.json"
+        return writeExportFile(fileName, "application/json") { writer ->
+            val root = JSONObject().apply {
+                put("qoe_test_id", result.id)
+                put("timestamp_epoch", result.timestamp)
+                put("datetime_utc", dateFormat.format(Date(result.timestamp)))
+                put("video_params", JSONObject().apply {
+                    put("video_id", result.videoId)
+                    put("name", result.videoName)
+                    put("resolution", result.videoResolution)
+                    put("fps", result.videoFps)
+                    put("codec", result.videoCodec)
+                    put("source_bitrate_kbps", result.sourceBitrateKbps)
+                    put("duration_sec", result.durationSec)
+                })
+                put("streaming_params", JSONObject().apply {
+                    put("stream_mode", result.streamMode)
+                    put("playback_mode", result.playbackMode)
+                })
+                put("mos_assessment", JSONObject().apply {
+                    put("subjective_mos", result.subjectiveMos)
+                    put("estimated_mos", result.estimatedMos)
+                    put("impairments", JSONObject().apply {
+                        put("coding", result.codingImpairment)
+                        put("init_delay", result.initImpairment)
+                        put("stalls", result.stallImpairment)
+                        put("frame_drops", result.dropImpairment)
+                    })
+                    put("notes", result.notes)
+                })
+                put("stream_summary", JSONObject().apply {
+                    put("startup_delay_ms", result.startupDelayMs)
+                    put("stall_count", result.stallCount)
+                    put("total_stall_ms", result.totalStallMs)
+                    put("dropped_frames", result.droppedFrames)
+                    put("total_frames", result.totalFrames)
+                    put("avg_bitrate_kbps", result.avgBitrateKbps)
+                })
+                put("radio_snapshot", JSONObject().apply {
+                    put("network_type", result.networkType)
+                    put("nr_band", result.nrBand)
+                    put("nr_ss_rsrp_dbm", result.nrRsrp)
+                    put("nr_ss_sinr_db", result.nrSinr)
+                })
+                val timelineObj = try {
+                    JSONObject(result.timelineJson)
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+                put("telemetry", timelineObj)
+            }
+            writer.write(root.toString(2))
+        }
+    }
+
+    fun exportQoeResultToCsv(result: QoeResult): ExportResult {
+        val fileName = "P5G_QoE_${result.id}_${fileDateFormat.format(Date(result.timestamp))}.csv"
+        return exportQoeListToCsv(fileName, listOf(result))
+    }
+
+    fun exportAllQoeToCsv(results: List<QoeResult>): ExportResult {
+        val fileName = "P5G_QoE_All_${fileDateFormat.format(Date())}.csv"
+        return exportQoeListToCsv(fileName, results)
+    }
+
+    private fun exportQoeListToCsv(fileName: String, results: List<QoeResult>): ExportResult {
+        return writeExportFile(fileName, "text/plain") { writer ->
+            writer.write(
+                "QoE_ID,Timestamp_Epoch,DateTime_UTC,Video_ID,Video_Name,Resolution,FPS,Codec," +
+                        "Source_Bitrate_kbps,Duration_s,Stream_Mode,Playback_Mode,Startup_Delay_ms," +
+                        "Stall_Count,Total_Stall_ms,Dropped_Frames,Total_Frames,Avg_Bitrate_kbps," +
+                        "Subjective_MOS,Estimated_MOS,I_Coding,I_Init,I_Stall,I_Drop," +
+                        "Network_Type,NR_Band,NR_SS_RSRP_dBm,NR_SS_SINR_dB,Notes\n"
+            )
+            for (r in results) {
+                val dateStr = dateFormat.format(Date(r.timestamp))
+                val safeNotes = r.notes.replace("\"", "\"\"")
+                val safeName = r.videoName.replace("\"", "\"\"")
+                writer.write(
+                    "${r.id},${r.timestamp},$dateStr,${r.videoId},\"$safeName\",${r.videoResolution}," +
+                            "${r.videoFps},${r.videoCodec},${r.sourceBitrateKbps},${r.durationSec}," +
+                            "${r.streamMode},${r.playbackMode},${r.startupDelayMs},${r.stallCount}," +
+                            "${r.totalStallMs},${r.droppedFrames},${r.totalFrames},${r.avgBitrateKbps}," +
+                            "${r.subjectiveMos},${String.format(Locale.US, "%.2f", r.estimatedMos)}," +
+                            "${String.format(Locale.US, "%.3f", r.codingImpairment)}," +
+                            "${String.format(Locale.US, "%.3f", r.initImpairment)}," +
+                            "${String.format(Locale.US, "%.3f", r.stallImpairment)}," +
+                            "${String.format(Locale.US, "%.3f", r.dropImpairment)}," +
+                            "${r.networkType},${r.nrBand},${r.nrRsrp},${r.nrSinr},\"$safeNotes\"\n"
+                )
+            }
         }
     }
 }

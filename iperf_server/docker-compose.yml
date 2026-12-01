@@ -1,0 +1,27 @@
+services:
+  iperf3:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: p5g-iperf3-server
+    restart: unless-stopped
+    init: true
+    environment:
+      - IPERF3_PORT=5201
+    ports:
+      - "5201:5201/tcp"
+      - "5201:5201/udp"
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "5201"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

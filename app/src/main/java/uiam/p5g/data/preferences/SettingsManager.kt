@@ -30,6 +30,8 @@ class SettingsManager(context: Context) {
         const val THEME_DARK = "dark"
         const val THEME_BRIGHT = "bright"
 
+        const val KEY_QOE_SERVER_URL = "key_qoe_server_url"
+
         @Volatile
         private var instance: SettingsManager? = null
 
@@ -106,4 +108,8 @@ class SettingsManager(context: Context) {
             return if (saved <= 0) 30 else saved.coerceIn(1, 3600)
         }
         set(value) = prefs.edit().putInt(KEY_THROUGHPUT_AUTO_INTERVAL, value.coerceIn(1, 3600)).apply()
+
+    var qoeServerUrl: String
+        get() = prefs.getString(KEY_QOE_SERVER_URL, "http://192.168.1.100:8080") ?: "http://192.168.1.100:8080"
+        set(value) = prefs.edit().putString(KEY_QOE_SERVER_URL, value.trimEnd('/')).apply()
 }

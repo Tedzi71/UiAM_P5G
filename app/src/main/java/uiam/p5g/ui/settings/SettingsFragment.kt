@@ -62,6 +62,8 @@ class SettingsFragment : Fragment() {
         )
         binding.tilThroughputInterval.visibility = if (isAutoThroughput) View.VISIBLE else View.GONE
         binding.etThroughputInterval.setText(settingsManager.throughputAutoIntervalSec.toString())
+
+        binding.etQoeServerUrl.setText(settingsManager.qoeServerUrl)
     }
 
     private fun updateThemeUi() {
@@ -163,6 +165,11 @@ class SettingsFragment : Fragment() {
         settingsManager.pingIntervalSec = pingInterval
         settingsManager.isThroughputAuto = isThroughputAuto
         settingsManager.throughputAutoIntervalSec = throughputInterval
+
+        val qoeUrl = binding.etQoeServerUrl.text?.toString()?.trim()?.trimEnd('/')
+        if (!qoeUrl.isNullOrBlank()) {
+            settingsManager.qoeServerUrl = qoeUrl
+        }
 
         Toast.makeText(requireContext(), "Settings saved successfully!", Toast.LENGTH_SHORT).show()
     }

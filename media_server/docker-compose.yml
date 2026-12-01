@@ -1,0 +1,19 @@
+services:
+  p5g-qoe-server:
+    build: .
+    container_name: p5g-qoe-server
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - P5G_DATA_DIR=/app/data
+      - P5G_MAX_UPLOAD_MB=4096
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
