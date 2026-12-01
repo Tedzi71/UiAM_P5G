@@ -85,7 +85,7 @@ class HistoryFragment : Fragment() {
             withContext(Dispatchers.Main) {
                 if (result.isSuccess && result.uri != null) {
                     Toast.makeText(requireContext(), "CSV saved to Downloads/P5G_Logs", Toast.LENGTH_SHORT).show()
-                    val shareIntent = exportManager.createShareIntent(result.uri, "text/csv")
+                    val shareIntent = exportManager.createShareIntent(result.uri, "text/plain")
                     startActivity(Intent.createChooser(shareIntent, "Share CSV Drive Test Log"))
                 } else {
                     Toast.makeText(requireContext(), "Export failed: ${result.errorMessage}", Toast.LENGTH_LONG).show()
@@ -101,7 +101,7 @@ class HistoryFragment : Fragment() {
             withContext(Dispatchers.Main) {
                 if (result.isSuccess && result.uri != null) {
                     Toast.makeText(requireContext(), "GeoJSON saved to Downloads/P5G_Logs", Toast.LENGTH_SHORT).show()
-                    val shareIntent = exportManager.createShareIntent(result.uri, "application/geo+json")
+                    val shareIntent = exportManager.createShareIntent(result.uri, "text/plain")
                     startActivity(Intent.createChooser(shareIntent, "Share GeoJSON Drive Test Log"))
                 } else {
                     Toast.makeText(requireContext(), "Export failed: ${result.errorMessage}", Toast.LENGTH_LONG).show()
