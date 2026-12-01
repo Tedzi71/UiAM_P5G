@@ -129,8 +129,8 @@ class RadioCollector(private val context: Context) {
                 val cellInfoList = telephonyManager.allCellInfo
                 if (!cellInfoList.isNullOrEmpty()) {
                     updated = extractMetricsFromCellList(cellInfoList, updated)
-                } else if (isEmulator()) {
-                    // Provide friendly mock metrics on emulator so UI displays meaningful preview
+                } else if (isEmulator() && telephonyManager.signalStrength == null) {
+                    // Provide friendly mock metrics on emulator only when no modem SignalStrength is available
                     updated = updated.copy(
                         networkType = if (updated.networkType == "UNKNOWN") "5G_SA (Emulated)" else updated.networkType,
                         nrBand = if (updated.nrBand.isEmpty()) "n78 (3.5 GHz)" else updated.nrBand,
@@ -147,7 +147,7 @@ class RadioCollector(private val context: Context) {
             } catch (e: Exception) {
                 Log.w("RadioCollector", "Exception during allCellInfo: ${e.message}")
             }
-        } else if (isEmulator()) {
+        } else if (isEmulator() && telephonyManager.signalStrength == null) {
             updated = updated.copy(
                 networkType = "5G_SA (Emulated)",
                 nrBand = "n78 (3.5 GHz)",
@@ -158,6 +158,13 @@ class RadioCollector(private val context: Context) {
                 nrSsSinr = 16,
                 nrSsRsrq = -11
             )
+        }
+
+        // Apply live SignalStrength (reflects emulator signal slider & real-time modem updates)
+        try {
+            updated = applySignalStrength(telephonyManager.signalStrength, updated)
+        } catch (e: Exception) {
+            Log.w("RadioCollector", "Exception reading signalStrength: ${e.message}")
         }
 
         currentMetrics = updated
@@ -204,8 +211,63 @@ class RadioCollector(private val context: Context) {
     }
 
     private fun processSignalStrengths(signalStrength: SignalStrength) {
-        // Raw signal strength
+        currentMetrics = applySignalStrength(signalStrength, currentMetrics)
     }
+
+    private fun applySignalStrength(signalStrength: SignalStrength?, base: RadioMetrics): RadioMetrics {
+        if (signalStrength == null) return base
+
+        val nrStrength = signalStrength.getCellSignalStrengths(CellSignalStrengthNr::class.java).firstOrNull()
+        val lteStrength = signalStrength.getCellSignalStrengths(CellSignalStrengthLte::class.java).firstOrNull()
+
+        return when {
+            nrStrength != null -> {
+                base.copy(
+                    nrSsRsrp = sanitizeRsrp(nrStrength.ssRsrp),
+                    nrSsRsrq = sanitizeRsrq(nrStrength.ssRsrq),
+                    nrSsSinr = sanitizeSinr(nrStrength.ssSinr),
+                    nrCsiRsrp = sanitizeRsrp(nrStrength.csiRsrp),
+                    nrSignalLevel = nrStrength.level
+                )
+            }
+            lteStrength != null -> {
+                val clearedNr = if (signalStrength.level == 0) {
+                    base.copy(nrSsRsrp = -140, nrSsRsrq = -40, nrSsSinr = -23, nrCsiRsrp = -140, nrSignalLevel = 0)
+                } else {
+                    base
+                }
+                clearedNr.copy(
+                    lteRsrp = sanitizeRsrp(lteStrength.rsrp),
+                    lteRsrq = sanitizeRsrq(lteStrength.rsrq),
+                    lteRssnr = sanitizeSinr(lteStrength.rssnr),
+                    lteSignalLevel = lteStrength.level
+                )
+            }
+            signalStrength.level == 0 -> {
+                base.copy(
+                    nrSsRsrp = -140,
+                    nrSsRsrq = -40,
+                    nrSsSinr = -23,
+                    nrCsiRsrp = -140,
+                    nrSignalLevel = 0,
+                    lteRsrp = -140,
+                    lteRsrq = -40,
+                    lteRssnr = -23,
+                    lteSignalLevel = 0
+                )
+            }
+            else -> base
+        }
+    }
+
+    private fun sanitizeRsrp(raw: Int): Int =
+        if (raw == CellInfo.UNAVAILABLE || raw > 0 || raw < -140) -140 else raw
+
+    private fun sanitizeRsrq(raw: Int): Int =
+        if (raw == CellInfo.UNAVAILABLE || raw > 0 || raw < -40) -40 else raw
+
+    private fun sanitizeSinr(raw: Int): Int =
+        if (raw == CellInfo.UNAVAILABLE || raw > 50 || raw < -23) -23 else raw
 
     private fun extractMetricsFromCellList(
         cellInfoList: List<CellInfo>,
@@ -255,10 +317,10 @@ class RadioCollector(private val context: Context) {
             var level = 0
 
             if (strength != null) {
-                ssRsrp = strength.ssRsrp
-                ssRsrq = strength.ssRsrq
-                ssSinr = strength.ssSinr
-                csiRsrp = strength.csiRsrp
+                ssRsrp = sanitizeRsrp(strength.ssRsrp)
+                ssRsrq = sanitizeRsrq(strength.ssRsrq)
+                ssSinr = sanitizeSinr(strength.ssSinr)
+                csiRsrp = sanitizeRsrp(strength.csiRsrp)
                 level = strength.level
             }
 
@@ -308,9 +370,9 @@ class RadioCollector(private val context: Context) {
             var level = 0
 
             if (strength != null) {
-                rsrp = strength.rsrp
-                rsrq = strength.rsrq
-                rssnr = strength.rssnr
+                rsrp = sanitizeRsrp(strength.rsrp)
+                rsrq = sanitizeRsrq(strength.rsrq)
+                rssnr = sanitizeSinr(strength.rssnr)
                 level = strength.level
             }
 

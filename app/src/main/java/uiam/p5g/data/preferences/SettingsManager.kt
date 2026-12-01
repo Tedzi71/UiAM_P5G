@@ -21,11 +21,16 @@ class SettingsManager(context: Context) {
         const val KEY_IPERF_DURATION = "key_iperf_duration"
 
         const val KEY_SAMPLE_INTERVAL = "key_sample_interval"
+        const val KEY_PING_ENABLED = "key_ping_enabled"
+        const val KEY_PING_INTERVAL = "key_ping_interval"
+        const val KEY_THROUGHPUT_AUTO = "key_throughput_auto"
         const val KEY_THROUGHPUT_AUTO_INTERVAL = "key_throughput_auto_interval"
 
         const val KEY_THEME_MODE = "key_theme_mode"
         const val THEME_DARK = "dark"
         const val THEME_BRIGHT = "bright"
+
+        const val KEY_QOE_SERVER_URL = "key_qoe_server_url"
 
         @Volatile
         private var instance: SettingsManager? = null
@@ -82,10 +87,29 @@ class SettingsManager(context: Context) {
         set(value) = prefs.edit().putInt(KEY_IPERF_DURATION, value).apply()
 
     var sampleIntervalSec: Int
-        get() = prefs.getInt(KEY_SAMPLE_INTERVAL, 1)
-        set(value) = prefs.edit().putInt(KEY_SAMPLE_INTERVAL, value).apply()
+        get() = prefs.getInt(KEY_SAMPLE_INTERVAL, 1).coerceIn(1, 360)
+        set(value) = prefs.edit().putInt(KEY_SAMPLE_INTERVAL, value.coerceIn(1, 360)).apply()
+
+    var isPingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PING_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_PING_ENABLED, value).apply()
+
+    var pingIntervalSec: Int
+        get() = prefs.getInt(KEY_PING_INTERVAL, 1).coerceIn(1, 360)
+        set(value) = prefs.edit().putInt(KEY_PING_INTERVAL, value.coerceIn(1, 360)).apply()
+
+    var isThroughputAuto: Boolean
+        get() = prefs.getBoolean(KEY_THROUGHPUT_AUTO, prefs.getInt(KEY_THROUGHPUT_AUTO_INTERVAL, 0) > 0)
+        set(value) = prefs.edit().putBoolean(KEY_THROUGHPUT_AUTO, value).apply()
 
     var throughputAutoIntervalSec: Int
-        get() = prefs.getInt(KEY_THROUGHPUT_AUTO_INTERVAL, 0) // 0 = Manual only
-        set(value) = prefs.edit().putInt(KEY_THROUGHPUT_AUTO_INTERVAL, value).apply()
+        get() {
+            val saved = prefs.getInt(KEY_THROUGHPUT_AUTO_INTERVAL, 30)
+            return if (saved <= 0) 30 else saved.coerceIn(1, 3600)
+        }
+        set(value) = prefs.edit().putInt(KEY_THROUGHPUT_AUTO_INTERVAL, value.coerceIn(1, 3600)).apply()
+
+    var qoeServerUrl: String
+        get() = prefs.getString(KEY_QOE_SERVER_URL, "http://192.168.1.100:8080") ?: "http://192.168.1.100:8080"
+        set(value) = prefs.edit().putString(KEY_QOE_SERVER_URL, value.trimEnd('/')).apply()
 }

@@ -25,7 +25,6 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
 import uiam.p5g.R
 import uiam.p5g.data.db.DatabaseManager
 import uiam.p5g.data.model.MeasurementSample
@@ -44,6 +43,9 @@ class MapActivity : AppCompatActivity() {
     private var currentSession: TestSession? = null
     private var currentSamples: List<MeasurementSample> = emptyList()
     private var currentMetricIndex: Int = 0 // 0: RSRP, 1: SINR, 2: Gateway Latency, 3: Throughput, 4: Tech
+    private var showSampleMarkers: Boolean = false
+    private lateinit var heatmapOverlay: CoverageHeatmapOverlay
+    private val markerDrawableCache = HashMap<Int, BitmapDrawable>()
 
     // Custom Thresholds (stored in memory / can be tuned via dialog)
     private var rsrpExcellentThresh = -80
@@ -90,6 +92,13 @@ class MapActivity : AppCompatActivity() {
         binding.mapView.setTileSource(TileSourceFactory.MAPNIK)
         binding.mapView.setMultiTouchControls(true)
         binding.mapView.controller.setZoom(15.0)
+        heatmapOverlay = CoverageHeatmapOverlay(this) { sample ->
+            if (sample != null) {
+                displayTelemetryPopup(sample)
+            } else {
+                binding.cardTelemetryPopup.visibility = View.GONE
+            }
+        }
     }
 
     private fun setupTopBar() {
@@ -127,6 +136,9 @@ class MapActivity : AppCompatActivity() {
             item.isChecked = (currentMetricIndex == id - 1)
         }
         popup.menu.add(1, 6, 5, "Configure Color Thresholds")
+        val markersItem = popup.menu.add(1, 7, 6, "Show Sample Markers")
+        markersItem.isCheckable = true
+        markersItem.isChecked = showSampleMarkers
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -136,6 +148,10 @@ class MapActivity : AppCompatActivity() {
                 4 -> switchMetric(3, "iperf3 Throughput")
                 5 -> switchMetric(4, "5G Network Type")
                 6 -> showThresholdCustomizationDialog()
+                7 -> {
+                    showSampleMarkers = !showSampleMarkers
+                    renderTrackOnMap()
+                }
             }
             true
         }
@@ -161,7 +177,7 @@ class MapActivity : AppCompatActivity() {
 
                 updateVerticalLegend()
                 renderTrackOnMap()
-                fitTrackToBounds()
+                binding.mapView.post { fitTrackToBounds() }
             }
         }
     }
@@ -175,33 +191,37 @@ class MapActivity : AppCompatActivity() {
             return
         }
 
-        val geoPoints = ArrayList<GeoPoint>()
+        heatmapOverlay.updateData(
+            samples = currentSamples,
+            metricIndex = currentMetricIndex,
+            rsrpExcellentThresh = rsrpExcellentThresh,
+            rsrpMidThresh = rsrpMidThresh,
+            rsrpPoorThresh = rsrpPoorThresh,
+            latExcellentThresh = latExcellentThresh,
+            latMidThresh = latMidThresh,
+            latPoorThresh = latPoorThresh
+        )
+        binding.mapView.overlays.add(heatmapOverlay)
 
-        for (sample in currentSamples) {
-            val point = GeoPoint(sample.latitude, sample.longitude)
-            geoPoints.add(point)
-
-            val color = getColorForSample(sample)
-            val marker = Marker(binding.mapView).apply {
-                position = point
-                icon = createCircleDrawable(color, 24)
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                setOnMarkerClickListener { _, _ ->
-                    displayTelemetryPopup(sample)
-                    true
+        if (showSampleMarkers) {
+            val markerSamples = clusterMarkerSamples(currentSamples)
+            for (sample in markerSamples) {
+                val point = GeoPoint(sample.latitude, sample.longitude)
+                val color = getColorForSample(sample)
+                val drawable = markerDrawableCache.getOrPut(color) {
+                    createCircleDrawable(color, 24)
                 }
+                val marker = Marker(binding.mapView).apply {
+                    position = point
+                    icon = drawable
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    setOnMarkerClickListener { _, _ ->
+                        displayTelemetryPopup(sample)
+                        true
+                    }
+                }
+                binding.mapView.overlays.add(marker)
             }
-            binding.mapView.overlays.add(marker)
-        }
-
-        // Connecting route polyline
-        if (geoPoints.size >= 2) {
-            val polyline = Polyline(binding.mapView).apply {
-                setPoints(geoPoints)
-                outlinePaint.color = Color.parseColor("#4400E5FF")
-                outlinePaint.strokeWidth = 6f
-            }
-            binding.mapView.overlays.add(0, polyline)
         }
 
         binding.mapView.invalidate()
@@ -420,11 +440,29 @@ class MapActivity : AppCompatActivity() {
 
         if (minLat < maxLat && minLon < maxLon) {
             val boundingBox = BoundingBox(maxLat + 0.001, maxLon + 0.001, minLat - 0.001, minLon - 0.001)
-            binding.mapView.zoomToBoundingBox(boundingBox, true, 80)
+            binding.mapView.zoomToBoundingBox(boundingBox, false, 80)
         } else if (currentSamples.isNotEmpty()) {
-            binding.mapView.controller.animateTo(GeoPoint(currentSamples[0].latitude, currentSamples[0].longitude))
             binding.mapView.controller.setZoom(16.0)
+            binding.mapView.controller.setCenter(GeoPoint(currentSamples[0].latitude, currentSamples[0].longitude))
         }
+    }
+
+    private fun clusterMarkerSamples(samples: List<MeasurementSample>): List<MeasurementSample> {
+        if (samples.size <= 300) return samples
+        // Deduplicate markers within ~10 m cells and cap total overlays at 500
+        val seenCells = HashSet<Long>()
+        val clustered = ArrayList<MeasurementSample>(500)
+        for (s in samples) {
+            val latCell = kotlin.math.floor(s.latitude * 10000.0).toInt()
+            val lonCell = kotlin.math.floor(s.longitude * 10000.0).toInt()
+            val key = (latCell.toLong() shl 32) or (lonCell.toLong() and 0xFFFFFFFFL)
+            if (seenCells.add(key)) {
+                clustered.add(s)
+            }
+        }
+        if (clustered.size <= 500) return clustered
+        val step = kotlin.math.ceil(clustered.size / 500.0).toInt().coerceAtLeast(1)
+        return clustered.filterIndexed { idx, _ -> idx % step == 0 }
     }
 
     private fun createCircleDrawable(color: Int, sizeDp: Int): BitmapDrawable {

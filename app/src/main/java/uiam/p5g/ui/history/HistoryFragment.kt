@@ -13,7 +13,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uiam.p5g.R
 import uiam.p5g.data.db.DatabaseManager
+import uiam.p5g.data.model.QoeResult
 import uiam.p5g.data.model.TestSession
 import uiam.p5g.databinding.FragmentHistoryBinding
 import uiam.p5g.export.ExportManager
@@ -27,7 +29,9 @@ class HistoryFragment : Fragment() {
 
     private lateinit var dbManager: DatabaseManager
     private lateinit var exportManager: ExportManager
-    private lateinit var adapter: SessionAdapter
+    private lateinit var sessionAdapter: SessionAdapter
+    private lateinit var qoeAdapter: QoeHistoryAdapter
+    private var showingQoe: Boolean = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -43,7 +47,7 @@ class HistoryFragment : Fragment() {
         dbManager = DatabaseManager.getInstance(requireContext())
         exportManager = ExportManager(requireContext())
 
-        adapter = SessionAdapter(
+        sessionAdapter = SessionAdapter(
             onMapClick = { session ->
                 val intent = Intent(requireContext(), MapActivity::class.java).apply {
                     putExtra(MapActivity.EXTRA_SESSION_ID, session.id)
@@ -61,19 +65,53 @@ class HistoryFragment : Fragment() {
             }
         )
 
-        binding.rvSessions.layoutManager = LinearLayoutManager(requireContext())
-        binding.rvSessions.adapter = adapter
+        qoeAdapter = QoeHistoryAdapter(
+            onJsonClick = { result -> exportQoeJson(result) },
+            onCsvClick = { result -> exportQoeCsv(result) },
+            onDeleteClick = { result -> confirmDeleteQoe(result) }
+        )
 
-        loadSessions()
+        binding.rvSessions.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvSessions.adapter = sessionAdapter
+
+        binding.toggleHistoryType.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            showingQoe = (checkedId == R.id.btnHistoryQoe)
+            binding.rvSessions.adapter = if (showingQoe) qoeAdapter else sessionAdapter
+            loadCurrentHistory()
+        }
+
+        loadCurrentHistory()
+    }
+
+    private fun loadCurrentHistory() {
+        if (showingQoe) {
+            loadQoeResults()
+        } else {
+            loadSessions()
+        }
     }
 
     private fun loadSessions() {
         lifecycleScope.launch(Dispatchers.IO) {
             val sessions = dbManager.getAllSessions()
             withContext(Dispatchers.Main) {
-                adapter.submitList(sessions)
+                if (_binding == null || showingQoe) return@withContext
+                sessionAdapter.submitList(sessions)
                 binding.tvSessionCount.text = "${sessions.size} Sessions"
                 binding.layoutEmptyHistory.visibility = if (sessions.isEmpty()) View.VISIBLE else View.GONE
+            }
+        }
+    }
+
+    private fun loadQoeResults() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val results = dbManager.getAllQoeResults()
+            withContext(Dispatchers.Main) {
+                if (_binding == null || !showingQoe) return@withContext
+                qoeAdapter.submitList(results)
+                binding.tvSessionCount.text = "${results.size} QoE Tests"
+                binding.layoutEmptyHistory.visibility = if (results.isEmpty()) View.VISIBLE else View.GONE
             }
         }
     }
@@ -85,7 +123,7 @@ class HistoryFragment : Fragment() {
             withContext(Dispatchers.Main) {
                 if (result.isSuccess && result.uri != null) {
                     Toast.makeText(requireContext(), "CSV saved to Downloads/P5G_Logs", Toast.LENGTH_SHORT).show()
-                    val shareIntent = exportManager.createShareIntent(result.uri, "text/csv")
+                    val shareIntent = exportManager.createShareIntent(result.uri, "text/plain")
                     startActivity(Intent.createChooser(shareIntent, "Share CSV Drive Test Log"))
                 } else {
                     Toast.makeText(requireContext(), "Export failed: ${result.errorMessage}", Toast.LENGTH_LONG).show()
@@ -101,7 +139,7 @@ class HistoryFragment : Fragment() {
             withContext(Dispatchers.Main) {
                 if (result.isSuccess && result.uri != null) {
                     Toast.makeText(requireContext(), "GeoJSON saved to Downloads/P5G_Logs", Toast.LENGTH_SHORT).show()
-                    val shareIntent = exportManager.createShareIntent(result.uri, "application/geo+json")
+                    val shareIntent = exportManager.createShareIntent(result.uri, "text/plain")
                     startActivity(Intent.createChooser(shareIntent, "Share GeoJSON Drive Test Log"))
                 } else {
                     Toast.makeText(requireContext(), "Export failed: ${result.errorMessage}", Toast.LENGTH_LONG).show()
@@ -124,9 +162,53 @@ class HistoryFragment : Fragment() {
             .show()
     }
 
+    private fun exportQoeJson(result: QoeResult) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val exportRes = exportManager.exportQoeResultToJson(result)
+            withContext(Dispatchers.Main) {
+                if (exportRes.isSuccess && exportRes.uri != null) {
+                    Toast.makeText(requireContext(), "JSON saved to Downloads/P5G_Logs", Toast.LENGTH_SHORT).show()
+                    val shareIntent = exportManager.createShareIntent(exportRes.uri, "application/json")
+                    startActivity(Intent.createChooser(shareIntent, "Share QoE JSON Log"))
+                } else {
+                    Toast.makeText(requireContext(), "Export failed: ${exportRes.errorMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun exportQoeCsv(result: QoeResult) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val exportRes = exportManager.exportQoeResultToCsv(result)
+            withContext(Dispatchers.Main) {
+                if (exportRes.isSuccess && exportRes.uri != null) {
+                    Toast.makeText(requireContext(), "CSV saved to Downloads/P5G_Logs", Toast.LENGTH_SHORT).show()
+                    val shareIntent = exportManager.createShareIntent(exportRes.uri, "text/plain")
+                    startActivity(Intent.createChooser(shareIntent, "Share QoE CSV Log"))
+                } else {
+                    Toast.makeText(requireContext(), "Export failed: ${exportRes.errorMessage}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun confirmDeleteQoe(result: QoeResult) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Delete QoE Test")
+            .setMessage("Are you sure you want to delete the QoE log for '${result.videoName}'?")
+            .setPositiveButton("Delete") { _, _ ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    dbManager.deleteQoeResult(result.id)
+                    loadQoeResults()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     override fun onResume() {
         super.onResume()
-        loadSessions()
+        loadCurrentHistory()
     }
 
     override fun onDestroyView() {

@@ -6,13 +6,14 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import uiam.p5g.data.model.MeasurementSample
+import uiam.p5g.data.model.QoeResult
 import uiam.p5g.data.model.TestSession
 
 class DatabaseManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     companion object {
         const val DATABASE_NAME = "p5g_measurements.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
         // Table Sessions
         const val TABLE_SESSIONS = "sessions"
@@ -63,6 +64,38 @@ class DatabaseManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAM
         const val COL_SAMPLE_PROBE_METHOD = "probe_method"
         const val COL_SAMPLE_IPERF_DL = "iperf_dl_mbps"
         const val COL_SAMPLE_IPERF_UL = "iperf_ul_mbps"
+
+        // Table QoE Results
+        const val TABLE_QOE_RESULTS = "qoe_results"
+        const val COL_QOE_ID = "id"
+        const val COL_QOE_TIMESTAMP = "timestamp"
+        const val COL_QOE_VIDEO_ID = "video_id"
+        const val COL_QOE_VIDEO_NAME = "video_name"
+        const val COL_QOE_VIDEO_RES = "video_resolution"
+        const val COL_QOE_VIDEO_FPS = "video_fps"
+        const val COL_QOE_VIDEO_CODEC = "video_codec"
+        const val COL_QOE_SOURCE_BITRATE = "source_bitrate_kbps"
+        const val COL_QOE_DURATION_SEC = "duration_sec"
+        const val COL_QOE_STREAM_MODE = "stream_mode"
+        const val COL_QOE_PLAYBACK_MODE = "playback_mode"
+        const val COL_QOE_STARTUP_MS = "startup_delay_ms"
+        const val COL_QOE_STALL_COUNT = "stall_count"
+        const val COL_QOE_TOTAL_STALL_MS = "total_stall_ms"
+        const val COL_QOE_DROPPED_FRAMES = "dropped_frames"
+        const val COL_QOE_TOTAL_FRAMES = "total_frames"
+        const val COL_QOE_AVG_BITRATE = "avg_bitrate_kbps"
+        const val COL_QOE_SUBJ_MOS = "subjective_mos"
+        const val COL_QOE_EST_MOS = "estimated_mos"
+        const val COL_QOE_I_CODING = "coding_impairment"
+        const val COL_QOE_I_INIT = "init_impairment"
+        const val COL_QOE_I_STALL = "stall_impairment"
+        const val COL_QOE_I_DROP = "drop_impairment"
+        const val COL_QOE_NET_TYPE = "network_type"
+        const val COL_QOE_NR_RSRP = "nr_rsrp"
+        const val COL_QOE_NR_SINR = "nr_sinr"
+        const val COL_QOE_NR_BAND = "nr_band"
+        const val COL_QOE_TIMELINE_JSON = "timeline_json"
+        const val COL_QOE_NOTES = "notes"
 
         @Volatile
         private var instance: DatabaseManager? = null
@@ -137,12 +170,51 @@ class DatabaseManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAM
         db.execSQL(createSamplesTable)
         db.execSQL(createIndexSession)
         db.execSQL(createIndexTimestamp)
+        createQoeResultsTable(db)
+    }
+
+    private fun createQoeResultsTable(db: SQLiteDatabase) {
+        val sql = """
+            CREATE TABLE IF NOT EXISTS $TABLE_QOE_RESULTS (
+                $COL_QOE_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                $COL_QOE_TIMESTAMP INTEGER NOT NULL,
+                $COL_QOE_VIDEO_ID TEXT NOT NULL,
+                $COL_QOE_VIDEO_NAME TEXT NOT NULL,
+                $COL_QOE_VIDEO_RES TEXT DEFAULT '',
+                $COL_QOE_VIDEO_FPS REAL DEFAULT 0.0,
+                $COL_QOE_VIDEO_CODEC TEXT DEFAULT '',
+                $COL_QOE_SOURCE_BITRATE INTEGER DEFAULT 0,
+                $COL_QOE_DURATION_SEC REAL DEFAULT 0.0,
+                $COL_QOE_STREAM_MODE TEXT DEFAULT 'ABR',
+                $COL_QOE_PLAYBACK_MODE TEXT DEFAULT 'SEQUENTIAL',
+                $COL_QOE_STARTUP_MS INTEGER DEFAULT 0,
+                $COL_QOE_STALL_COUNT INTEGER DEFAULT 0,
+                $COL_QOE_TOTAL_STALL_MS INTEGER DEFAULT 0,
+                $COL_QOE_DROPPED_FRAMES INTEGER DEFAULT 0,
+                $COL_QOE_TOTAL_FRAMES INTEGER DEFAULT 0,
+                $COL_QOE_AVG_BITRATE INTEGER DEFAULT 0,
+                $COL_QOE_SUBJ_MOS INTEGER NOT NULL,
+                $COL_QOE_EST_MOS REAL DEFAULT 0.0,
+                $COL_QOE_I_CODING REAL DEFAULT 0.0,
+                $COL_QOE_I_INIT REAL DEFAULT 0.0,
+                $COL_QOE_I_STALL REAL DEFAULT 0.0,
+                $COL_QOE_I_DROP REAL DEFAULT 0.0,
+                $COL_QOE_NET_TYPE TEXT DEFAULT 'UNKNOWN',
+                $COL_QOE_NR_RSRP INTEGER DEFAULT -140,
+                $COL_QOE_NR_SINR INTEGER DEFAULT -23,
+                $COL_QOE_NR_BAND TEXT DEFAULT '',
+                $COL_QOE_TIMELINE_JSON TEXT DEFAULT '{}',
+                $COL_QOE_NOTES TEXT DEFAULT ''
+            );
+        """.trimIndent()
+        db.execSQL(sql)
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_qoe_timestamp ON $TABLE_QOE_RESULTS ($COL_QOE_TIMESTAMP);")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_SAMPLES")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_SESSIONS")
-        onCreate(db)
+        if (oldVersion < 2) {
+            createQoeResultsTable(db)
+        }
     }
 
     // --- Session Operations ---
@@ -352,6 +424,102 @@ class DatabaseManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAM
             probeMethod = cursor.getString(cursor.getColumnIndexOrThrow(COL_SAMPLE_PROBE_METHOD)),
             iperfDlMbps = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_SAMPLE_IPERF_DL)),
             iperfUlMbps = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_SAMPLE_IPERF_UL))
+        )
+    }
+
+    // --- QoE Results Operations ---
+
+    fun insertQoeResult(result: QoeResult): Long {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put(COL_QOE_TIMESTAMP, result.timestamp)
+            put(COL_QOE_VIDEO_ID, result.videoId)
+            put(COL_QOE_VIDEO_NAME, result.videoName)
+            put(COL_QOE_VIDEO_RES, result.videoResolution)
+            put(COL_QOE_VIDEO_FPS, result.videoFps)
+            put(COL_QOE_VIDEO_CODEC, result.videoCodec)
+            put(COL_QOE_SOURCE_BITRATE, result.sourceBitrateKbps)
+            put(COL_QOE_DURATION_SEC, result.durationSec)
+            put(COL_QOE_STREAM_MODE, result.streamMode)
+            put(COL_QOE_PLAYBACK_MODE, result.playbackMode)
+            put(COL_QOE_STARTUP_MS, result.startupDelayMs)
+            put(COL_QOE_STALL_COUNT, result.stallCount)
+            put(COL_QOE_TOTAL_STALL_MS, result.totalStallMs)
+            put(COL_QOE_DROPPED_FRAMES, result.droppedFrames)
+            put(COL_QOE_TOTAL_FRAMES, result.totalFrames)
+            put(COL_QOE_AVG_BITRATE, result.avgBitrateKbps)
+            put(COL_QOE_SUBJ_MOS, result.subjectiveMos)
+            put(COL_QOE_EST_MOS, result.estimatedMos)
+            put(COL_QOE_I_CODING, result.codingImpairment)
+            put(COL_QOE_I_INIT, result.initImpairment)
+            put(COL_QOE_I_STALL, result.stallImpairment)
+            put(COL_QOE_I_DROP, result.dropImpairment)
+            put(COL_QOE_NET_TYPE, result.networkType)
+            put(COL_QOE_NR_RSRP, result.nrRsrp)
+            put(COL_QOE_NR_SINR, result.nrSinr)
+            put(COL_QOE_NR_BAND, result.nrBand)
+            put(COL_QOE_TIMELINE_JSON, result.timelineJson)
+            put(COL_QOE_NOTES, result.notes)
+        }
+        return db.insert(TABLE_QOE_RESULTS, null, values)
+    }
+
+    fun getAllQoeResults(): List<QoeResult> {
+        val list = mutableListOf<QoeResult>()
+        val db = readableDatabase
+        val cursor = db.query(
+            TABLE_QOE_RESULTS,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "$COL_QOE_TIMESTAMP DESC"
+        )
+        cursor.use {
+            while (it.moveToNext()) {
+                list.add(cursorToQoeResult(it))
+            }
+        }
+        return list
+    }
+
+    fun deleteQoeResult(id: Long) {
+        val db = writableDatabase
+        db.delete(TABLE_QOE_RESULTS, "$COL_QOE_ID = ?", arrayOf(id.toString()))
+    }
+
+    private fun cursorToQoeResult(cursor: Cursor): QoeResult {
+        return QoeResult(
+            id = cursor.getLong(cursor.getColumnIndexOrThrow(COL_QOE_ID)),
+            timestamp = cursor.getLong(cursor.getColumnIndexOrThrow(COL_QOE_TIMESTAMP)),
+            videoId = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_VIDEO_ID)),
+            videoName = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_VIDEO_NAME)),
+            videoResolution = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_VIDEO_RES)),
+            videoFps = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_VIDEO_FPS)),
+            videoCodec = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_VIDEO_CODEC)),
+            sourceBitrateKbps = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_SOURCE_BITRATE)),
+            durationSec = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_DURATION_SEC)),
+            streamMode = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_STREAM_MODE)),
+            playbackMode = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_PLAYBACK_MODE)),
+            startupDelayMs = cursor.getLong(cursor.getColumnIndexOrThrow(COL_QOE_STARTUP_MS)),
+            stallCount = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_STALL_COUNT)),
+            totalStallMs = cursor.getLong(cursor.getColumnIndexOrThrow(COL_QOE_TOTAL_STALL_MS)),
+            droppedFrames = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_DROPPED_FRAMES)),
+            totalFrames = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_TOTAL_FRAMES)),
+            avgBitrateKbps = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_AVG_BITRATE)),
+            subjectiveMos = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_SUBJ_MOS)),
+            estimatedMos = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_EST_MOS)),
+            codingImpairment = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_I_CODING)),
+            initImpairment = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_I_INIT)),
+            stallImpairment = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_I_STALL)),
+            dropImpairment = cursor.getDouble(cursor.getColumnIndexOrThrow(COL_QOE_I_DROP)),
+            networkType = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_NET_TYPE)),
+            nrRsrp = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_NR_RSRP)),
+            nrSinr = cursor.getInt(cursor.getColumnIndexOrThrow(COL_QOE_NR_SINR)),
+            nrBand = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_NR_BAND)),
+            timelineJson = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_TIMELINE_JSON)),
+            notes = cursor.getString(cursor.getColumnIndexOrThrow(COL_QOE_NOTES))
         )
     }
 }

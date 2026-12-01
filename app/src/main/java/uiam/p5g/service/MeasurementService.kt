@@ -12,10 +12,12 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,7 +38,7 @@ import uiam.p5g.ui.MainActivity
 class MeasurementService : Service() {
 
     private val binder = LocalBinder()
-    private val serviceScope = CoroutineScope(Dispatchers.Default + Job())
+    private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private lateinit var dbManager: DatabaseManager
     private lateinit var settingsManager: SettingsManager
@@ -48,6 +50,16 @@ class MeasurementService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var collectionJob: Job? = null
+    private var pingJob: Job? = null
+    private var iperfJob: Job? = null
+
+    @Volatile private var latestGatewayIp: String = ""
+    @Volatile private var latestLatencyMs: Double = 0.0
+    @Volatile private var latestJitterMs: Double = 0.0
+    @Volatile private var latestPacketLossPct: Double = 0.0
+    @Volatile private var latestProbeMethod: String = "Disabled"
+    @Volatile private var latestDlMbps: Double = 0.0
+    @Volatile private var latestUlMbps: Double = 0.0
 
     var currentSessionId: Long = -1L
         private set
@@ -108,11 +120,83 @@ class MeasurementService : Service() {
 
         startForegroundNotification()
 
-        collectionJob = serviceScope.launch {
-            var lastThroughputTime = System.currentTimeMillis()
-            var cachedDlMbps = 0.0
-            var cachedUlMbps = 0.0
+        val pingEnabled = settingsManager.isPingEnabled
+        latestGatewayIp = if (pingEnabled && !settingsManager.isGatewayAuto) {
+            settingsManager.manualGatewayIp
+        } else {
+            ""
+        }
+        latestLatencyMs = 0.0
+        latestJitterMs = 0.0
+        latestPacketLossPct = 0.0
+        latestProbeMethod = if (pingEnabled) "Pending" else "Disabled"
+        latestDlMbps = 0.0
+        latestUlMbps = 0.0
 
+        Log.i(
+            "MeasurementService",
+            "startRecording: pingEnabled=$pingEnabled, isGatewayAuto=${settingsManager.isGatewayAuto}, manualIp=${settingsManager.manualGatewayIp}, pingInterval=${settingsManager.pingIntervalSec}s"
+        )
+
+        // Independent Gateway Ping loop
+        if (pingEnabled) {
+            pingJob = serviceScope.launch(Dispatchers.IO) {
+                while (isActive && isRecording) {
+                    val pingStart = System.currentTimeMillis()
+                    try {
+                        val targetIp = if (settingsManager.isGatewayAuto) {
+                            val gwInfo = gatewayDetector.detectDefaultGateway()
+                            gwInfo.gatewayIp ?: settingsManager.manualGatewayIp
+                        } else {
+                            settingsManager.manualGatewayIp
+                        }
+                        latestGatewayIp = targetIp
+
+                        val probeResult = pingProbe.executeProbe(
+                            targetIp = targetIp,
+                            tcpFallbackPort = settingsManager.gatewayTcpPort,
+                            probeCount = 2
+                        )
+                        latestLatencyMs = probeResult.rttAvgMs
+                        latestJitterMs = probeResult.jitterMs
+                        latestPacketLossPct = probeResult.packetLossPct
+                        latestProbeMethod = probeResult.probeMethod
+                    } catch (e: Exception) {
+                        Log.e("MeasurementService", "Ping probe failed: ${e.message}", e)
+                    }
+
+                    val elapsed = System.currentTimeMillis() - pingStart
+                    val intervalMs = settingsManager.pingIntervalSec * 1000L
+                    delay((intervalMs - elapsed).coerceAtLeast(100L))
+                }
+            }
+        }
+
+        // Independent iperf3 Throughput loop
+        val autoThroughputInterval = if (settingsManager.isThroughputAuto) settingsManager.throughputAutoIntervalSec else 0
+        if (autoThroughputInterval > 0) {
+            iperfJob = serviceScope.launch(Dispatchers.IO) {
+                while (isActive && isRecording) {
+                    delay(autoThroughputInterval * 1000L)
+                    if (!isActive || !isRecording) break
+                    try {
+                        val iperfResult = iperfClient.runTest(
+                            serverIp = settingsManager.iperfServerIp,
+                            serverPort = settingsManager.iperfServerPort,
+                            isDownload = true,
+                            durationSec = settingsManager.iperfDurationSec.coerceIn(1, 60)
+                        )
+                        latestDlMbps = iperfResult.dlThroughputMbps
+                        latestUlMbps = iperfResult.ulThroughputMbps
+                    } catch (e: Exception) {
+                        Log.e("MeasurementService", "iperf3 auto test failed: ${e.message}", e)
+                    }
+                }
+            }
+        }
+
+        // Independent RF & GPS Sampling loop (never blocked by ping or iperf3)
+        collectionJob = serviceScope.launch {
             while (isActive && isRecording) {
                 val loopStart = System.currentTimeMillis()
 
@@ -122,38 +206,7 @@ class MeasurementService : Service() {
                 // 2. Location
                 val location = locationProvider.lastKnownLocation
 
-                // 3. Gateway Target
-                val targetIp = if (settingsManager.isGatewayAuto) {
-                    val gwInfo = gatewayDetector.detectDefaultGateway()
-                    gwInfo.gatewayIp ?: settingsManager.manualGatewayIp
-                } else {
-                    settingsManager.manualGatewayIp
-                }
-
-                // 4. Latency / Jitter Probe
-                val probeResult = pingProbe.executeProbe(
-                    targetIp = targetIp,
-                    tcpFallbackPort = settingsManager.gatewayTcpPort,
-                    probeCount = 2
-                )
-
-                // 5. Periodic Throughput (if configured)
-                val autoThroughputInterval = settingsManager.throughputAutoIntervalSec
-                if (autoThroughputInterval > 0 &&
-                    (System.currentTimeMillis() - lastThroughputTime) >= autoThroughputInterval * 1000L
-                ) {
-                    val iperfResult = iperfClient.runTest(
-                        serverIp = settingsManager.iperfServerIp,
-                        serverPort = settingsManager.iperfServerPort,
-                        isDownload = true,
-                        durationSec = 5
-                    )
-                    cachedDlMbps = iperfResult.dlThroughputMbps
-                    cachedUlMbps = iperfResult.ulThroughputMbps
-                    lastThroughputTime = System.currentTimeMillis()
-                }
-
-                // 6. Build Sample
+                // 3. Build Sample using latest non-blocking QoS snapshots
                 val sample = MeasurementSample(
                     sessionId = currentSessionId,
                     timestamp = System.currentTimeMillis(),
@@ -179,13 +232,13 @@ class MeasurementService : Service() {
                     lteRsrp = radio.lteRsrp,
                     lteRsrq = radio.lteRsrq,
                     lteSinr = radio.lteRssnr,
-                    gatewayIp = targetIp,
-                    gatewayLatencyMs = probeResult.rttAvgMs,
-                    gatewayJitterMs = probeResult.jitterMs,
-                    packetLossPct = probeResult.packetLossPct,
-                    probeMethod = probeResult.probeMethod,
-                    iperfDlMbps = cachedDlMbps,
-                    iperfUlMbps = cachedUlMbps
+                    gatewayIp = latestGatewayIp,
+                    gatewayLatencyMs = latestLatencyMs,
+                    gatewayJitterMs = latestJitterMs,
+                    packetLossPct = latestPacketLossPct,
+                    probeMethod = latestProbeMethod,
+                    iperfDlMbps = latestDlMbps,
+                    iperfUlMbps = latestUlMbps
                 )
 
                 dbManager.insertSample(sample)
@@ -196,7 +249,7 @@ class MeasurementService : Service() {
 
                 val elapsed = System.currentTimeMillis() - loopStart
                 val intervalMs = settingsManager.sampleIntervalSec * 1000L
-                val sleepTime = (intervalMs - elapsed).coerceAtLeast(200L)
+                val sleepTime = (intervalMs - elapsed).coerceAtLeast(100L)
                 delay(sleepTime)
             }
         }
@@ -208,6 +261,10 @@ class MeasurementService : Service() {
 
         collectionJob?.cancel()
         collectionJob = null
+        pingJob?.cancel()
+        pingJob = null
+        iperfJob?.cancel()
+        iperfJob = null
 
         radioCollector.stopListening()
         locationProvider.stopTracking()
