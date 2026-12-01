@@ -175,7 +175,11 @@ class QosSessionActivity : AppCompatActivity() {
         binding.tvPciArfcn.text = "$pciStr / $arfcnStr"
 
         // 2. Gateway QoS
-        binding.tvGatewayTarget.text = if (s.gatewayIp.isNotEmpty()) "GW: ${s.gatewayIp}" else "GW: Detecting..."
+        binding.tvGatewayTarget.text = when {
+            s.gatewayIp.isNotEmpty() -> "GW: ${s.gatewayIp}"
+            s.probeMethod == "Disabled" -> "GW: Ping Disabled"
+            else -> "GW: Detecting..."
+        }
 
         val lat = s.gatewayLatencyMs
         binding.tvLatency.text = if (lat > 0) String.format(Locale.US, "%.1f ms", lat) else "-- ms"
