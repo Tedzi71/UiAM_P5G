@@ -51,6 +51,18 @@
                 android:textColor="@color/white"
                 android:textSize="10sp"
                 android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnDeleteServerVideo"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Delete video from server"
+                android:padding="5dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_delete"
+                app:tint="@color/color_bad" />
         </LinearLayout>
 
         <TextView

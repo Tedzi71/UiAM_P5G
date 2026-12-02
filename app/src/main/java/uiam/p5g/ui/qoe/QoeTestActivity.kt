@@ -102,6 +102,7 @@ class QoeTestActivity : AppCompatActivity() {
                 videoAdapter.notifyDataSetChanged()
                 Toast.makeText(this, "Local reference cleared", Toast.LENGTH_SHORT).show()
             },
+            onDeleteServerClick = { video -> confirmDeleteServerVideo(video) },
             onRunTestClick = { video -> handleRunTest(video) }
         )
         binding.rvQoeVideos.layoutManager = LinearLayoutManager(this)
@@ -274,6 +275,31 @@ class QoeTestActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun confirmDeleteServerVideo(video: ServerVideo) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Delete Server Video")
+            .setMessage("Delete '${video.filename}' and its HLS streams from the server? Any local cached reference on this phone will also be cleared.")
+            .setPositiveButton("Delete") { _, _ ->
+                val baseUrl = settingsManager.qoeServerUrl
+                lifecycleScope.launch(Dispatchers.IO) {
+                    try {
+                        apiClient.deleteVideo(baseUrl, video.id)
+                        refCache.deleteLocalRef(video.id)
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(this@QoeTestActivity, "Deleted from server", Toast.LENGTH_SHORT).show()
+                            refreshServerAndVideos()
+                        }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(this@QoeTestActivity, "Delete failed: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun handleRunTest(video: ServerVideo) {

@@ -15,6 +15,7 @@ class QoeVideoAdapter(
     private val refCache: QoeReferenceCache,
     private val onDownloadClick: (ServerVideo) -> Unit,
     private val onDeleteLocalClick: (ServerVideo) -> Unit,
+    private val onDeleteServerClick: (ServerVideo) -> Unit,
     private val onRunTestClick: (ServerVideo) -> Unit
 ) : RecyclerView.Adapter<QoeVideoAdapter.VideoViewHolder>() {
 
@@ -89,6 +90,7 @@ class QoeVideoAdapter(
             binding.btnRunQoeTest.isEnabled = (video.status == "ready" && prog == null)
             binding.btnDownloadRef.setOnClickListener { onDownloadClick(video) }
             binding.btnDeleteLocalRef.setOnClickListener { onDeleteLocalClick(video) }
+            binding.btnDeleteServerVideo.setOnClickListener { onDeleteServerClick(video) }
             binding.btnRunQoeTest.setOnClickListener { onRunTestClick(video) }
         }
     }
