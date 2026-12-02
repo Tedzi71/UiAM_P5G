@@ -20,8 +20,16 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "5201"]
+      test: ["CMD-SHELL", "pgrep -x iperf3 >/dev/null && netstat -ltn | grep -q \":$${IPERF3_PORT:-5201} \" || exit 1"]
       interval: 15s
       timeout: 3s
       retries: 3
       start_period: 5s
+    networks:
+      - iperf_net
+
+networks:
+  iperf_net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.driver.mtu: "1360"
