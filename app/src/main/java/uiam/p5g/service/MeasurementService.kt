@@ -31,7 +31,6 @@ import uiam.p5g.data.preferences.SettingsManager
 import uiam.p5g.location.LocationProvider
 import uiam.p5g.qos.GatewayDetector
 import uiam.p5g.qos.GatewayPingProbe
-import uiam.p5g.qos.IperfClient
 import uiam.p5g.telemetry.RadioCollector
 import uiam.p5g.ui.MainActivity
 
@@ -46,12 +45,10 @@ class MeasurementService : Service() {
     private lateinit var locationProvider: LocationProvider
     private lateinit var gatewayDetector: GatewayDetector
     private val pingProbe = GatewayPingProbe()
-    private val iperfClient = IperfClient()
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var collectionJob: Job? = null
     private var pingJob: Job? = null
-    private var iperfJob: Job? = null
 
     @Volatile private var latestGatewayIp: String = ""
     @Volatile private var latestLatencyMs: Double = 0.0
@@ -172,30 +169,7 @@ class MeasurementService : Service() {
             }
         }
 
-        // Independent iperf3 Throughput loop
-        val autoThroughputInterval = if (settingsManager.isThroughputAuto) settingsManager.throughputAutoIntervalSec else 0
-        if (autoThroughputInterval > 0) {
-            iperfJob = serviceScope.launch(Dispatchers.IO) {
-                while (isActive && isRecording) {
-                    delay(autoThroughputInterval * 1000L)
-                    if (!isActive || !isRecording) break
-                    try {
-                        val iperfResult = iperfClient.runTest(
-                            serverIp = settingsManager.iperfServerIp,
-                            serverPort = settingsManager.iperfServerPort,
-                            isDownload = true,
-                            durationSec = settingsManager.iperfDurationSec.coerceIn(1, 60)
-                        )
-                        latestDlMbps = iperfResult.dlThroughputMbps
-                        latestUlMbps = iperfResult.ulThroughputMbps
-                    } catch (e: Exception) {
-                        Log.e("MeasurementService", "iperf3 auto test failed: ${e.message}", e)
-                    }
-                }
-            }
-        }
-
-        // Independent RF & GPS Sampling loop (never blocked by ping or iperf3)
+        // Independent RF & GPS Sampling loop (never blocked by ping)
         collectionJob = serviceScope.launch {
             while (isActive && isRecording) {
                 val loopStart = System.currentTimeMillis()
@@ -263,8 +237,6 @@ class MeasurementService : Service() {
         collectionJob = null
         pingJob?.cancel()
         pingJob = null
-        iperfJob?.cancel()
-        iperfJob = null
 
         radioCollector.stopListening()
         locationProvider.stopTracking()

@@ -383,14 +383,15 @@ class QoeTestActivity : AppCompatActivity() {
 
     private fun finishStreamPhase() {
         telemetryJob?.cancel()
-        playerController.stop()
-
         val video = activeVideo ?: return
         val stats = playerController.buildPlaybackStats(video.bitrateKbps, video.height)
         val breakdown = QoeMosModel.estimateMos(stats)
+        val timelineJson = playerController.buildTimelineJson()
+        playerController.stop()
+
         lastStats = stats
         lastBreakdown = breakdown
-        lastTimelineJson = playerController.buildTimelineJson()
+        lastTimelineJson = timelineJson
 
         showUiPhase(TestPhase.RATING)
         binding.tvRatingVideoTitle.text = "${video.filename} (${video.resolutionLabel})"

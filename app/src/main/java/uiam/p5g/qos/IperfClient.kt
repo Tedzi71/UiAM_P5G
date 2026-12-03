@@ -58,11 +58,15 @@ class IperfClient {
         var dataSocket: Socket? = null
         var transferJob: Job? = null
         var timerJob: Job? = null
+        val totalBytes = AtomicLong(0L)
+        var testStartMs = 0L
+        var testEndMs = 0L
 
         try {
             controlSocket = Socket().apply {
                 connect(InetSocketAddress(serverIp, serverPort), 3000)
                 tcpNoDelay = true
+                keepAlive = true
                 soTimeout = (safeDuration + 10) * 1000
             }
 
@@ -74,10 +78,7 @@ class IperfClient {
             controlOut.write(cookieBytes)
             controlOut.flush()
 
-            val totalBytes = AtomicLong(0L)
             val transferRunning = AtomicBoolean(false)
-            var testStartMs = 0L
-            var testEndMs = 0L
             var serverErrorMsg: String? = null
 
             withTimeoutOrNull((safeDuration + 8) * 1000L) {
@@ -128,6 +129,7 @@ class IperfClient {
                                     }
                                     if (!controlSocket.isClosed) {
                                         try {
+                                            controlSocket.soTimeout = 3000
                                             synchronized(controlOut) {
                                                 controlOut.writeByte(STATE_TEST_END)
                                                 controlOut.flush()
@@ -321,6 +323,24 @@ class IperfClient {
                 )
             }
         } catch (e: Exception) {
+            val measuredBytes = totalBytes.get()
+            if (testStartMs > 0L && measuredBytes > 0L) {
+                val endMs = if (testEndMs > testStartMs) testEndMs else System.currentTimeMillis()
+                val elapsedSec = ((endMs - testStartMs) / 1000.0).coerceAtLeast(0.1)
+                val formattedMbps = (((measuredBytes * 8.0) / elapsedSec / 1_000_000.0) * 100).toInt() / 100.0
+                onProgress?.invoke(
+                    IperfProgress(safeDuration, safeDuration, formattedMbps, measuredBytes, "COMPLETED")
+                )
+                return@withContext IperfResult(
+                    isSuccess = true,
+                    dlThroughputMbps = if (isDownload) formattedMbps else 0.0,
+                    ulThroughputMbps = if (isDownload) 0.0 else formattedMbps,
+                    totalBytesTransferred = measuredBytes,
+                    durationSec = safeDuration,
+                    statusMessage = "Success: $formattedMbps Mbps (partial summary timeout)"
+                )
+            }
+
             val errorMsg = when (e) {
                 is java.net.ConnectException -> "Server at $serverIp:$serverPort unreachable (Connection Refused)"
                 is java.net.SocketTimeoutException -> "Connection to $serverIp:$serverPort timed out"

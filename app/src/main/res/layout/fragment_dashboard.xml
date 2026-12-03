@@ -364,6 +364,21 @@
                     android:textSize="13sp"
                     app:cornerRadius="10dp"
                     app:strokeColor="@color/card_border" />
+
+                <!-- Button 3: Manual iperf3 Throughput Test -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStartIperfTest"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="10dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="iperf3 Throughput Test"
+                    android:textAllCaps="false"
+                    android:textColor="@color/primary"
+                    android:textSize="13sp"
+                    app:cornerRadius="10dp"
+                    app:strokeColor="@color/card_border" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

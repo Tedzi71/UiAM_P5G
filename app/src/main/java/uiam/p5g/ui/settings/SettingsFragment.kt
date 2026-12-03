@@ -56,13 +56,6 @@ class SettingsFragment : Fragment() {
         binding.tilPingInterval.visibility = if (isPingEnabled) View.VISIBLE else View.GONE
         binding.etPingInterval.setText(settingsManager.pingIntervalSec.toString())
 
-        val isAutoThroughput = settingsManager.isThroughputAuto
-        binding.toggleThroughputModeGroup.check(
-            if (isAutoThroughput) R.id.btnIperfAuto else R.id.btnIperfManual
-        )
-        binding.tilThroughputInterval.visibility = if (isAutoThroughput) View.VISIBLE else View.GONE
-        binding.etThroughputInterval.setText(settingsManager.throughputAutoIntervalSec.toString())
-
         binding.etQoeServerUrl.setText(settingsManager.qoeServerUrl)
     }
 
@@ -98,15 +91,6 @@ class SettingsFragment : Fragment() {
             }
         }
 
-        binding.toggleThroughputModeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val isAuto = (checkedId == R.id.btnIperfAuto)
-            binding.tilThroughputInterval.visibility = if (isAuto) View.VISIBLE else View.GONE
-            if (!isAuto) {
-                binding.tilThroughputInterval.error = null
-            }
-        }
-
         binding.btnSaveSettings.setOnClickListener {
             saveSettings()
         }
@@ -120,7 +104,6 @@ class SettingsFragment : Fragment() {
     private fun saveSettings() {
         binding.tilSampleInterval.error = null
         binding.tilPingInterval.error = null
-        binding.tilThroughputInterval.error = null
 
         val sampleInterval = binding.etSampleInterval.text?.toString()?.trim()?.toIntOrNull()
         if (sampleInterval == null || sampleInterval !in 1..360) {
@@ -140,18 +123,6 @@ class SettingsFragment : Fragment() {
             settingsManager.pingIntervalSec
         }
 
-        val isThroughputAuto = binding.toggleThroughputModeGroup.checkedButtonId == R.id.btnIperfAuto
-        val throughputInterval = if (isThroughputAuto) {
-            val parsed = binding.etThroughputInterval.text?.toString()?.trim()?.toIntOrNull()
-            if (parsed == null || parsed !in 1..3600) {
-                binding.tilThroughputInterval.error = "Enter a value between 1 and 3600"
-                return
-            }
-            parsed
-        } else {
-            settingsManager.throughputAutoIntervalSec
-        }
-
         settingsManager.isGatewayAuto = binding.switchAutoGateway.isChecked
         settingsManager.manualGatewayIp = binding.etManualGatewayIp.text?.toString()?.trim() ?: "10.45.0.1"
         settingsManager.gatewayTcpPort = binding.etGatewayTcpPort.text?.toString()?.toIntOrNull() ?: 5201
@@ -163,8 +134,7 @@ class SettingsFragment : Fragment() {
         settingsManager.sampleIntervalSec = sampleInterval
         settingsManager.isPingEnabled = pingEnabled
         settingsManager.pingIntervalSec = pingInterval
-        settingsManager.isThroughputAuto = isThroughputAuto
-        settingsManager.throughputAutoIntervalSec = throughputInterval
+        settingsManager.isThroughputAuto = false
 
         val qoeUrl = binding.etQoeServerUrl.text?.toString()?.trim()?.trimEnd('/')
         if (!qoeUrl.isNullOrBlank()) {

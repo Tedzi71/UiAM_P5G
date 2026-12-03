@@ -51,6 +51,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.iperf.IperfTestActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.map.MapActivity"
             android:exported="false" />
 

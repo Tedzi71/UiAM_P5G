@@ -19,6 +19,7 @@ import uiam.p5g.R
 import uiam.p5g.data.model.RadioMetrics
 import uiam.p5g.databinding.FragmentDashboardBinding
 import uiam.p5g.telemetry.RadioCollector
+import uiam.p5g.ui.iperf.IperfTestActivity
 import uiam.p5g.ui.qoe.QoeTestActivity
 import uiam.p5g.ui.qos.QosSessionActivity
 
@@ -54,6 +55,11 @@ class DashboardFragment : Fragment() {
 
         binding.btnStartQoeSession.setOnClickListener {
             val intent = Intent(requireContext(), QoeTestActivity::class.java)
+            startActivity(intent)
+        }
+
+        binding.btnStartIperfTest.setOnClickListener {
+            val intent = Intent(requireContext(), IperfTestActivity::class.java)
             startActivity(intent)
         }
     }
