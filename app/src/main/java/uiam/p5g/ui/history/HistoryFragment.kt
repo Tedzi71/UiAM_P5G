@@ -1,11 +1,15 @@
 package uiam.p5g.ui.history
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +23,7 @@ import uiam.p5g.data.model.QoeResult
 import uiam.p5g.data.model.TestSession
 import uiam.p5g.databinding.FragmentHistoryBinding
 import uiam.p5g.export.ExportManager
+import uiam.p5g.export.ImportManager
 import uiam.p5g.ui.MainActivity
 import uiam.p5g.ui.map.MapActivity
 
@@ -29,9 +34,18 @@ class HistoryFragment : Fragment() {
 
     private lateinit var dbManager: DatabaseManager
     private lateinit var exportManager: ExportManager
+    private lateinit var importManager: ImportManager
     private lateinit var sessionAdapter: SessionAdapter
     private lateinit var qoeAdapter: QoeHistoryAdapter
     private var showingQoe: Boolean = false
+
+    private val importFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            handleImportUri(uri)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -46,6 +60,7 @@ class HistoryFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         dbManager = DatabaseManager.getInstance(requireContext())
         exportManager = ExportManager(requireContext())
+        importManager = ImportManager(requireContext())
 
         sessionAdapter = SessionAdapter(
             onMapClick = { session ->
@@ -78,7 +93,18 @@ class HistoryFragment : Fragment() {
             if (!isChecked) return@addOnButtonCheckedListener
             showingQoe = (checkedId == R.id.btnHistoryQoe)
             binding.rvSessions.adapter = if (showingQoe) qoeAdapter else sessionAdapter
+            if (showingQoe) {
+                binding.btnMergeSessions.visibility = View.GONE
+            }
             loadCurrentHistory()
+        }
+
+        binding.btnMergeSessions.setOnClickListener {
+            showMergeSessionsDialog()
+        }
+
+        binding.btnImportLogs.setOnClickListener {
+            importFileLauncher.launch(arrayOf("*/*"))
         }
 
         loadCurrentHistory()
@@ -99,6 +125,7 @@ class HistoryFragment : Fragment() {
                 if (_binding == null || showingQoe) return@withContext
                 sessionAdapter.submitList(sessions)
                 binding.tvSessionCount.text = "${sessions.size} Sessions"
+                binding.btnMergeSessions.visibility = if (sessions.size >= 2) View.VISIBLE else View.GONE
                 binding.layoutEmptyHistory.visibility = if (sessions.isEmpty()) View.VISIBLE else View.GONE
             }
         }
@@ -111,6 +138,7 @@ class HistoryFragment : Fragment() {
                 if (_binding == null || !showingQoe) return@withContext
                 qoeAdapter.submitList(results)
                 binding.tvSessionCount.text = "${results.size} QoE Tests"
+                binding.btnMergeSessions.visibility = View.GONE
                 binding.layoutEmptyHistory.visibility = if (results.isEmpty()) View.VISIBLE else View.GONE
             }
         }
@@ -204,6 +232,105 @@ class HistoryFragment : Fragment() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun showMergeSessionsDialog() {
+        val sessions = sessionAdapter.currentList
+        if (sessions.size < 2) {
+            Toast.makeText(requireContext(), "Need at least 2 QoS sessions to merge", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val labels = sessions.map { "${it.name} (${it.sampleCount} samples)" }.toTypedArray()
+        val checked = BooleanArray(sessions.size)
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Select 2 QoS Sessions to Merge")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton("Continue") { _, _ ->
+                val selected = sessions.filterIndexed { index, _ -> checked[index] }
+                if (selected.size != 2) {
+                    Toast.makeText(requireContext(), "Please select exactly 2 sessions", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                promptMergeNameAndMode(selected[0], selected[1])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptMergeNameAndMode(first: TestSession, second: TestSession) {
+        val input = EditText(requireContext()).apply {
+            setText("${first.name} + ${second.name}")
+            setSelection(text.length)
+        }
+        val container = FrameLayout(requireContext()).apply {
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Merged Session Name")
+            .setMessage("Combining ${first.sampleCount} + ${second.sampleCount} samples.")
+            .setView(container)
+            .setPositiveButton("Merge & Delete Originals") { _, _ ->
+                val name = input.text.toString().trim().ifBlank { "${first.name} + ${second.name}" }
+                executeMerge(first.id, second.id, name, deleteOriginals = true)
+            }
+            .setNeutralButton("Merge & Keep Originals") { _, _ ->
+                val name = input.text.toString().trim().ifBlank { "${first.name} + ${second.name}" }
+                executeMerge(first.id, second.id, name, deleteOriginals = false)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun executeMerge(firstId: Long, secondId: Long, name: String, deleteOriginals: Boolean) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                dbManager.mergeSessions(firstId, secondId, name, deleteOriginals)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(requireContext(), "Sessions merged into '$name'", Toast.LENGTH_SHORT).show()
+                    loadSessions()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(requireContext(), "Merge failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun handleImportUri(uri: Uri) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val res = importManager.importFromUri(uri, dbManager)
+            withContext(Dispatchers.Main) {
+                if (!isAdded || _binding == null) return@withContext
+                if (res.isSuccess) {
+                    val targetTabId = if (res.isQoe) R.id.btnHistoryQoe else R.id.btnHistoryQos
+                    if (binding.toggleHistoryType.checkedButtonId != targetTabId) {
+                        binding.toggleHistoryType.check(targetTabId)
+                    } else {
+                        loadCurrentHistory()
+                    }
+                    val unit = if (res.isQoe) "QoE test(s)" else "samples"
+                    Toast.makeText(
+                        requireContext(),
+                        "Imported '${res.importedName}' (${res.recordCount} $unit)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        requireContext(),
+                        "Import failed: ${res.errorMessage}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     override fun onResume() {

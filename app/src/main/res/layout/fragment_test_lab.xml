@@ -29,7 +29,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:layout_marginBottom="16dp"
-            android:text="On-demand UPF gateway ping and iperf3 throughput tests"
+            android:text="On-demand UPF gateway ping probe"
             android:textColor="@color/text_secondary_dark"
             android:textSize="12sp" />
 
@@ -98,111 +98,6 @@
                     android:lineSpacingExtra="2dp"
                     android:padding="12dp"
                     android:text="Ready to ping 5G gateway."
-                    android:textColor="@color/text_primary_dark"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Card 2: iperf3 Throughput Test -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="@color/card_background_dark"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="0dp"
-            app:strokeColor="@color/card_border"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="iperf3 Throughput Test"
-                    android:textColor="@color/text_primary_dark"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:id="@+id/tvLabIperfTarget"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="Target: 192.168.1.100:5201 (TCP)"
-                    android:textColor="@color/text_secondary_dark"
-                    android:textSize="12sp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRunIperfDl"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:backgroundTint="@color/primary"
-                        android:text="Run Download"
-                        android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        android:textSize="13sp"
-                        app:cornerRadius="8dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRunIperfUl"
-                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:text="Run Upload"
-                        android:textAllCaps="false"
-                        android:textColor="@color/primary"
-                        android:textSize="13sp"
-                        app:cornerRadius="8dp"
-                        app:strokeColor="@color/card_border"
-                        app:strokeWidth="1dp" />
-                </LinearLayout>
-
-                <ProgressBar
-                    android:id="@+id/pbIperfProgress"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:indeterminate="true"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/tvIperfLiveRate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="12dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="-- Mbps"
-                    android:textColor="@color/primary"
-                    android:textSize="26sp"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/tvIperfResults"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_status_idle"
-                    android:fontFamily="monospace"
-                    android:lineSpacingExtra="2dp"
-                    android:padding="12dp"
-                    android:text="Ready for iperf3 test.\n(Configure server IP in Settings if needed)"
                     android:textColor="@color/text_primary_dark"
                     android:textSize="12sp" />
             </LinearLayout>

@@ -46,13 +46,12 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Handle OS top navbar / camera punch-hole cutout and bottom system navbar / 3-button insets
+        // Handle OS top navbar / camera punch-hole cutout (BottomNavigationView handles bottom nav bar insets itself)
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainRoot) { view, windowInsets ->
             val statusBars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            view.setPadding(statusBars.left, statusBars.top, statusBars.right, navBars.bottom)
+            view.setPadding(statusBars.left, statusBars.top, statusBars.right, 0)
             windowInsets
         }
 

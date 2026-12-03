@@ -314,6 +314,168 @@ class DatabaseManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAM
         db.delete(TABLE_SESSIONS, "$COL_SESSION_ID = ?", arrayOf(sessionId.toString()))
     }
 
+    fun mergeSessions(
+        firstSessionId: Long,
+        secondSessionId: Long,
+        mergedName: String,
+        deleteOriginals: Boolean = true
+    ): Long {
+        if (firstSessionId == secondSessionId) {
+            throw IllegalArgumentException("Cannot merge a session with itself")
+        }
+        val s1 = getSessionById(firstSessionId) ?: throw IllegalArgumentException("Session $firstSessionId not found")
+        val s2 = getSessionById(secondSessionId) ?: throw IllegalArgumentException("Session $secondSessionId not found")
+
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val startTime = minOf(s1.startTime, s2.startTime)
+            val endTime = maxOf(s1.endTime, s2.endTime).let {
+                if (it > 0L) it else System.currentTimeMillis()
+            }
+            val totalDistance = s1.distanceMeters + s2.distanceMeters
+
+            var dominantNet = s1.dominantNetworkType
+            db.rawQuery(
+                """
+                SELECT $COL_SAMPLE_NET_TYPE, COUNT(*) as cnt
+                FROM $TABLE_SAMPLES
+                WHERE $COL_SAMPLE_SESSION_ID IN (?, ?)
+                GROUP BY $COL_SAMPLE_NET_TYPE
+                ORDER BY cnt DESC
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(firstSessionId.toString(), secondSessionId.toString())
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    dominantNet = cursor.getString(0) ?: dominantNet
+                }
+            }
+
+            val newSessionValues = ContentValues().apply {
+                put(COL_SESSION_NAME, mergedName)
+                put(COL_SESSION_START, startTime)
+                put(COL_SESSION_END, endTime)
+                put(COL_SESSION_DISTANCE, totalDistance)
+                put(COL_SESSION_DOMINANT_NET, dominantNet)
+                put(COL_SESSION_NOTES, "Merged from: ${s1.name} + ${s2.name}")
+            }
+            val newSessionId = db.insert(TABLE_SESSIONS, null, newSessionValues)
+
+            if (deleteOriginals) {
+                val moveValues = ContentValues().apply {
+                    put(COL_SAMPLE_SESSION_ID, newSessionId)
+                }
+                db.update(
+                    TABLE_SAMPLES,
+                    moveValues,
+                    "$COL_SAMPLE_SESSION_ID IN (?, ?)",
+                    arrayOf(firstSessionId.toString(), secondSessionId.toString())
+                )
+                db.delete(
+                    TABLE_SESSIONS,
+                    "$COL_SESSION_ID IN (?, ?)",
+                    arrayOf(firstSessionId.toString(), secondSessionId.toString())
+                )
+            } else {
+                val copySql = """
+                    INSERT INTO $TABLE_SAMPLES (
+                        $COL_SAMPLE_SESSION_ID, $COL_SAMPLE_TIMESTAMP, $COL_SAMPLE_LAT, $COL_SAMPLE_LON,
+                        $COL_SAMPLE_ALT, $COL_SAMPLE_SPEED, $COL_SAMPLE_ACCURACY, $COL_SAMPLE_BEARING,
+                        $COL_SAMPLE_NET_TYPE, $COL_SAMPLE_OPERATOR, $COL_SAMPLE_MCCMNC, $COL_SAMPLE_NR_BAND,
+                        $COL_SAMPLE_NR_ARFCN, $COL_SAMPLE_NR_PCI, $COL_SAMPLE_NR_NCI, $COL_SAMPLE_NR_RSRP,
+                        $COL_SAMPLE_NR_RSRQ, $COL_SAMPLE_NR_SINR, $COL_SAMPLE_LTE_BAND, $COL_SAMPLE_LTE_PCI,
+                        $COL_SAMPLE_LTE_EARFCN, $COL_SAMPLE_LTE_RSRP, $COL_SAMPLE_LTE_RSRQ, $COL_SAMPLE_LTE_SINR,
+                        $COL_SAMPLE_GW_IP, $COL_SAMPLE_GW_LATENCY, $COL_SAMPLE_GW_JITTER, $COL_SAMPLE_LOSS_PCT,
+                        $COL_SAMPLE_PROBE_METHOD, $COL_SAMPLE_IPERF_DL, $COL_SAMPLE_IPERF_UL
+                    )
+                    SELECT
+                        ?, $COL_SAMPLE_TIMESTAMP, $COL_SAMPLE_LAT, $COL_SAMPLE_LON,
+                        $COL_SAMPLE_ALT, $COL_SAMPLE_SPEED, $COL_SAMPLE_ACCURACY, $COL_SAMPLE_BEARING,
+                        $COL_SAMPLE_NET_TYPE, $COL_SAMPLE_OPERATOR, $COL_SAMPLE_MCCMNC, $COL_SAMPLE_NR_BAND,
+                        $COL_SAMPLE_NR_ARFCN, $COL_SAMPLE_NR_PCI, $COL_SAMPLE_NR_NCI, $COL_SAMPLE_NR_RSRP,
+                        $COL_SAMPLE_NR_RSRQ, $COL_SAMPLE_NR_SINR, $COL_SAMPLE_LTE_BAND, $COL_SAMPLE_LTE_PCI,
+                        $COL_SAMPLE_LTE_EARFCN, $COL_SAMPLE_LTE_RSRP, $COL_SAMPLE_LTE_RSRQ, $COL_SAMPLE_LTE_SINR,
+                        $COL_SAMPLE_GW_IP, $COL_SAMPLE_GW_LATENCY, $COL_SAMPLE_GW_JITTER, $COL_SAMPLE_LOSS_PCT,
+                        $COL_SAMPLE_PROBE_METHOD, $COL_SAMPLE_IPERF_DL, $COL_SAMPLE_IPERF_UL
+                    FROM $TABLE_SAMPLES
+                    WHERE $COL_SAMPLE_SESSION_ID IN (?, ?)
+                    ORDER BY $COL_SAMPLE_TIMESTAMP ASC
+                """.trimIndent()
+                db.execSQL(copySql, arrayOf(newSessionId, firstSessionId, secondSessionId))
+            }
+
+            closeSession(newSessionId, endTime)
+            db.setTransactionSuccessful()
+            return newSessionId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun insertImportedSession(
+        name: String,
+        startTime: Long,
+        endTime: Long,
+        dominantNet: String,
+        notes: String,
+        samples: List<MeasurementSample>
+    ): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val sessionValues = ContentValues().apply {
+                put(COL_SESSION_NAME, name)
+                put(COL_SESSION_START, startTime)
+                put(COL_SESSION_END, endTime)
+                put(COL_SESSION_DOMINANT_NET, dominantNet)
+                put(COL_SESSION_NOTES, notes)
+            }
+            val sessionId = db.insert(TABLE_SESSIONS, null, sessionValues)
+            for (s in samples) {
+                val sv = ContentValues().apply {
+                    put(COL_SAMPLE_SESSION_ID, sessionId)
+                    put(COL_SAMPLE_TIMESTAMP, s.timestamp)
+                    put(COL_SAMPLE_LAT, s.latitude)
+                    put(COL_SAMPLE_LON, s.longitude)
+                    put(COL_SAMPLE_ALT, s.altitude)
+                    put(COL_SAMPLE_SPEED, s.speedKmh)
+                    put(COL_SAMPLE_ACCURACY, s.accuracyMeters)
+                    put(COL_SAMPLE_BEARING, s.bearingDegrees)
+                    put(COL_SAMPLE_NET_TYPE, s.networkType)
+                    put(COL_SAMPLE_OPERATOR, s.operatorName)
+                    put(COL_SAMPLE_MCCMNC, s.mccMnc)
+                    put(COL_SAMPLE_NR_BAND, s.nrBand)
+                    put(COL_SAMPLE_NR_ARFCN, s.nrArfcn)
+                    put(COL_SAMPLE_NR_PCI, s.nrPci)
+                    put(COL_SAMPLE_NR_NCI, s.nrNci)
+                    put(COL_SAMPLE_NR_RSRP, s.nrSsRsrp)
+                    put(COL_SAMPLE_NR_RSRQ, s.nrSsRsrq)
+                    put(COL_SAMPLE_NR_SINR, s.nrSsSinr)
+                    put(COL_SAMPLE_LTE_BAND, s.lteBand)
+                    put(COL_SAMPLE_LTE_PCI, s.ltePci)
+                    put(COL_SAMPLE_LTE_EARFCN, s.lteEarfcn)
+                    put(COL_SAMPLE_LTE_RSRP, s.lteRsrp)
+                    put(COL_SAMPLE_LTE_RSRQ, s.lteRsrq)
+                    put(COL_SAMPLE_LTE_SINR, s.lteSinr)
+                    put(COL_SAMPLE_GW_IP, s.gatewayIp)
+                    put(COL_SAMPLE_GW_LATENCY, s.gatewayLatencyMs)
+                    put(COL_SAMPLE_GW_JITTER, s.gatewayJitterMs)
+                    put(COL_SAMPLE_LOSS_PCT, s.packetLossPct)
+                    put(COL_SAMPLE_PROBE_METHOD, s.probeMethod)
+                    put(COL_SAMPLE_IPERF_DL, s.iperfDlMbps)
+                    put(COL_SAMPLE_IPERF_UL, s.iperfUlMbps)
+                }
+                db.insert(TABLE_SAMPLES, null, sv)
+            }
+            closeSession(sessionId, endTime)
+            db.setTransactionSuccessful()
+            return sessionId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     // --- Sample Operations ---
 
     fun insertSample(sample: MeasurementSample): Long {
