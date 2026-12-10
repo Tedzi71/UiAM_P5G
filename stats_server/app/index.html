@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UiAM P5G Statistics</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #10151f; color: #eef2f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { padding: 24px max(20px, calc((100% - 1120px) / 2)); background: #171f2d; border-bottom: 1px solid #293447; }
+    h1 { margin: 0; font-size: 24px; }
+    header p { margin: 6px 0 0; color: #a9b5c7; }
+    main { max-width: 1120px; margin: 24px auto; padding: 0 20px 40px; }
+    .card { background: #171f2d; border: 1px solid #293447; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    .auth { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+    label { display: block; color: #a9b5c7; font-size: 13px; margin-bottom: 6px; }
+    input { min-width: 260px; width: min(500px, 100%); background: #10151f; color: inherit; border: 1px solid #39475d; border-radius: 8px; padding: 11px; }
+    button { border: 0; border-radius: 8px; padding: 11px 16px; color: #07121e; background: #43b7e8; font-weight: 700; cursor: pointer; }
+    button.tab { margin-right: 8px; color: #dce5f1; background: #263247; }
+    button.tab.active { color: #07121e; background: #43b7e8; }
+    .error { color: #ff8c8c; margin-top: 10px; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; }
+    .metric { padding: 15px; background: #202b3c; border-radius: 10px; }
+    .metric span { display: block; color: #a9b5c7; font-size: 13px; }
+    .metric strong { display: block; margin-top: 7px; font-size: 22px; }
+    h2 { font-size: 18px; margin: 0 0 14px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 680px; }
+    th, td { padding: 11px 9px; text-align: left; border-bottom: 1px solid #293447; font-size: 13px; }
+    th { color: #a9b5c7; font-weight: 600; }
+    .muted { color: #a9b5c7; }
+    .hidden { display: none; }
+    @media (max-width: 600px) { header { padding: 20px; } main { margin-top: 16px; padding: 0 12px 30px; } }
+  </style>
+</head>
+<body>
+  <header><h1>UiAM P5G</h1><p>Remote QoS and QoE measurements</p></header>
+  <main>
+    <section class="card">
+      <div class="auth">
+        <div><label for="token">API token</label><input id="token" type="password" autocomplete="current-password" placeholder="Enter the token configured on the server"></div>
+        <button id="load">Load statistics</button>
+      </div>
+      <div id="status" class="error" role="status"></div>
+    </section>
+    <section id="dashboard" class="hidden">
+      <div id="summary" class="card metrics"></div>
+      <section class="card">
+        <h2>Devices</h2>
+        <div class="table-wrap"><table><thead><tr><th>Device</th><th>Last sync</th><th>QoS sessions</th><th>QoE tests</th></tr></thead><tbody id="devices"></tbody></table></div>
+      </section>
+      <section class="card">
+        <h2>Measurement history</h2>
+        <div><button class="tab active" data-tab="qos">QoS drive tests</button><button class="tab" data-tab="qoe">QoE video tests</button></div>
+        <div id="qos-pane" class="table-wrap"></div>
+        <div id="qoe-pane" class="table-wrap hidden"></div>
+      </section>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const safeText = (value) => value === undefined || value === null || value === "" ? "—" : String(value);
+    const dateText = (value) => value ? new Date(Number(value)).toLocaleString() : "—";
+    const cell = (row, value) => { const td = document.createElement("td"); td.textContent = safeText(value); row.append(td); };
+    const table = (headers, rows) => {
+      const el = document.createElement("table");
+      const head = el.createTHead().insertRow();
+      headers.forEach((value) => { const th = document.createElement("th"); th.textContent = value; head.append(th); });
+      const body = el.createTBody();
+      rows.forEach((values) => { const row = body.insertRow(); values.forEach((value) => cell(row, value)); });
+      return el;
+    };
+
+    async function loadStats() {
+      $("status").textContent = "";
+      $("load").disabled = true;
+      try {
+        const response = await fetch("/api/stats", { headers: { Authorization: `Bearer ${$("token").value}` } });
+        if (!response.ok) throw new Error(response.status === 401 ? "Invalid API token." : `Request failed (${response.status}).`);
+        const data = await response.json();
+        render(data);
+        $("dashboard").classList.remove("hidden");
+        sessionStorage.setItem("p5g-token", $("token").value);
+      } catch (error) {
+        $("status").textContent = error.message || "Could not load statistics.";
+        $("dashboard").classList.add("hidden");
+      } finally {
+        $("load").disabled = false;
+      }
+    }
+
+    function render(data) {
+      const samples = data.sessions.reduce((sum, item) => sum + item.samples.length, 0);
+      $("summary").replaceChildren(...[
+        ["Devices", data.devices.length], ["QoS sessions", data.sessions.length],
+        ["Samples", samples], ["QoE tests", data.qoe_results.length]
+      ].map(([label, value]) => {
+        const div = document.createElement("div"); div.className = "metric";
+        const name = document.createElement("span"); name.textContent = label;
+        const total = document.createElement("strong"); total.textContent = value;
+        div.append(name, total); return div;
+      }));
+
+      const qosCounts = new Map();
+      const qoeCounts = new Map();
+      data.sessions.forEach((item) => qosCounts.set(item.device_id, (qosCounts.get(item.device_id) || 0) + 1));
+      data.qoe_results.forEach((item) => qoeCounts.set(item.device_id, (qoeCounts.get(item.device_id) || 0) + 1));
+      $("devices").replaceChildren(...data.devices.map((device) => {
+        const row = document.createElement("tr");
+        [device.device_id, dateText(device.last_sync), qosCounts.get(device.device_id) || 0, qoeCounts.get(device.device_id) || 0].forEach((value) => cell(row, value));
+        return row;
+      }));
+
+      const qosRows = data.sessions.map(({ device_id, session, samples }) => [
+        session.name, safeText(session.dominantNetworkType), dateText(session.startTime), samples.length,
+        session.avgRsrp === 0 ? "—" : `${Number(session.avgRsrp).toFixed(0)} dBm`,
+        session.avgSinr === 0 ? "—" : `${Number(session.avgSinr).toFixed(1)} dB`,
+        session.avgGatewayLatency > 0 ? `${Number(session.avgGatewayLatency).toFixed(1)} ms` : "—",
+        session.maxDlThroughput > 0 ? `${Number(session.maxDlThroughput).toFixed(1)} Mbps` : "—", device_id
+      ]);
+      const qosTable = table(["Session", "Network", "Start", "Samples", "RSRP", "SINR", "Latency", "Max DL", "Device"], qosRows);
+      const qosSamples = data.sessions.flatMap(({ session, samples }) => samples.map((sample) => [
+        session.name, dateText(sample.timestamp), sample.networkType,
+        sample.latitude === 0 && sample.longitude === 0 ? "—" : `${sample.latitude}, ${sample.longitude}`,
+        sample.displayRsrp ?? (sample.nrSsRsrp > -140 ? sample.nrSsRsrp : sample.lteRsrp),
+        sample.displaySinr ?? (sample.nrSsSinr > -23 ? sample.nrSsSinr : sample.lteSinr),
+        sample.gatewayLatencyMs > 0 ? `${Number(sample.gatewayLatencyMs).toFixed(1)} ms` : "—",
+        sample.iperfDlMbps > 0 ? `${Number(sample.iperfDlMbps).toFixed(1)} Mbps` : "—",
+        sample.iperfUlMbps > 0 ? `${Number(sample.iperfUlMbps).toFixed(1)} Mbps` : "—"
+      ]));
+      const details = table(["Session", "Time", "Network", "Location (lat, lon)", "RSRP (dBm)", "SINR (dB)", "Latency", "DL", "UL"], qosSamples);
+      $("qos-pane").replaceChildren(qosTable, document.createElement("br"), details);
+
+      const qoeRows = data.qoe_results.map(({ device_id, result }) => [
+        result.videoName, safeText(result.networkType), dateText(result.timestamp), safeText(result.videoResolution),
+        `${safeText(result.playbackMode)} / ${safeText(result.streamMode)}`,
+        `${result.subjectiveMos} / 5`, Number(result.estimatedMos).toFixed(2),
+        `${result.startupDelayMs} ms`, result.stallCount, `${(result.avgBitrateKbps / 1000).toFixed(1)} Mbps`, device_id
+      ]);
+      $("qoe-pane").replaceChildren(table(["Video", "Network", "Time", "Resolution", "Playback / stream", "MOS", "Estimated", "Startup", "Stalls", "Bitrate", "Device"], qoeRows));
+    }
+
+    $("load").addEventListener("click", loadStats);
+    $("token").value = sessionStorage.getItem("p5g-token") || "";
+    $("token").addEventListener("keydown", (event) => { if (event.key === "Enter") loadStats(); });
+    document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((item) => item.classList.toggle("active", item === tab));
+      $("qos-pane").classList.toggle("hidden", tab.dataset.tab !== "qos");
+      $("qoe-pane").classList.toggle("hidden", tab.dataset.tab !== "qoe");
+    }));
+  </script>
+</body>
+</html>

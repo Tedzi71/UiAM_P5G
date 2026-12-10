@@ -1,0 +1,12 @@
+services:
+  p5g-stats-server:
+    build: .
+    container_name: p5g-stats-server
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/app/data
+    environment:
+      P5G_STATS_DATA_DIR: /app/data
+      P5G_STATS_API_TOKEN: ${P5G_STATS_API_TOKEN:?Set P5G_STATS_API_TOKEN in stats_server/.env}
+    restart: unless-stopped
