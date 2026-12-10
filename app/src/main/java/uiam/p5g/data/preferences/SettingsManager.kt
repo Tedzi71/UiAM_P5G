@@ -31,6 +31,9 @@ class SettingsManager(context: Context) {
         const val THEME_BRIGHT = "bright"
 
         const val KEY_QOE_SERVER_URL = "key_qoe_server_url"
+        const val KEY_STATS_SERVER_URL = "key_stats_server_url"
+        const val KEY_STATS_API_TOKEN = "key_stats_api_token"
+        private const val KEY_STATS_DEVICE_ID = "key_stats_device_id"
 
         @Volatile
         private var instance: SettingsManager? = null
@@ -112,4 +115,21 @@ class SettingsManager(context: Context) {
     var qoeServerUrl: String
         get() = prefs.getString(KEY_QOE_SERVER_URL, "http://192.168.1.100:8080") ?: "http://192.168.1.100:8080"
         set(value) = prefs.edit().putString(KEY_QOE_SERVER_URL, value.trimEnd('/')).apply()
+
+    var statisticsServerUrl: String
+        get() = prefs.getString(KEY_STATS_SERVER_URL, "http://192.168.1.100:8090")
+            ?: "http://192.168.1.100:8090"
+        set(value) = prefs.edit().putString(KEY_STATS_SERVER_URL, value.trimEnd('/')).apply()
+
+    var statisticsApiToken: String
+        get() = prefs.getString(KEY_STATS_API_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_STATS_API_TOKEN, value.trim()).apply()
+
+    val statisticsDeviceId: String
+        get() = synchronized(prefs) {
+            prefs.getString(KEY_STATS_DEVICE_ID, null) ?: java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString(KEY_STATS_DEVICE_ID, it).commit()
+            }
+        }
+
 }

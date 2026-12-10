@@ -57,6 +57,8 @@ class SettingsFragment : Fragment() {
         binding.etPingInterval.setText(settingsManager.pingIntervalSec.toString())
 
         binding.etQoeServerUrl.setText(settingsManager.qoeServerUrl)
+        binding.etStatsServerUrl.setText(settingsManager.statisticsServerUrl)
+        binding.etStatsApiToken.setText(settingsManager.statisticsApiToken)
     }
 
     private fun updateThemeUi() {
@@ -104,6 +106,15 @@ class SettingsFragment : Fragment() {
     private fun saveSettings() {
         binding.tilSampleInterval.error = null
         binding.tilPingInterval.error = null
+        binding.etStatsServerUrl.error = null
+
+        val statsUrl = binding.etStatsServerUrl.text?.toString()?.trim()?.trimEnd('/')
+        if (statsUrl.isNullOrBlank() ||
+            !(statsUrl.startsWith("http://") || statsUrl.startsWith("https://"))
+        ) {
+            binding.etStatsServerUrl.error = "Enter a valid http:// or https:// server URL"
+            return
+        }
 
         val sampleInterval = binding.etSampleInterval.text?.toString()?.trim()?.toIntOrNull()
         if (sampleInterval == null || sampleInterval !in 1..360) {
@@ -140,6 +151,9 @@ class SettingsFragment : Fragment() {
         if (!qoeUrl.isNullOrBlank()) {
             settingsManager.qoeServerUrl = qoeUrl
         }
+
+        settingsManager.statisticsServerUrl = statsUrl
+        settingsManager.statisticsApiToken = binding.etStatsApiToken.text?.toString().orEmpty()
 
         Toast.makeText(requireContext(), "Settings saved successfully!", Toast.LENGTH_SHORT).show()
     }
