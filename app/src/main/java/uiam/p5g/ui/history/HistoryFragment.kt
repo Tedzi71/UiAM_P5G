@@ -136,7 +136,6 @@ class HistoryFragment : Fragment() {
                 val qoeResults = dbManager.getAllQoeResults()
                 val result = StatisticsSyncClient().sync(
                     baseUrl = settingsManager.statisticsServerUrl,
-                    apiToken = settingsManager.statisticsApiToken,
                     deviceId = settingsManager.statisticsDeviceId,
                     sessions = sessions,
                     qoeResults = qoeResults

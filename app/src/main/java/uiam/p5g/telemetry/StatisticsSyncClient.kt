@@ -28,12 +28,10 @@ class StatisticsSyncClient {
 
     fun sync(
         baseUrl: String,
-        apiToken: String,
         deviceId: String,
         sessions: List<Pair<TestSession, List<MeasurementSample>>>,
         qoeResults: List<QoeResult>
     ): StatisticsSyncResult {
-        require(apiToken.isNotBlank()) { "Set the statistics server API token in Settings." }
         val payload = JSONObject().apply {
             put("device_id", deviceId)
             put("sessions", JSONArray().apply {
@@ -53,7 +51,6 @@ class StatisticsSyncClient {
 
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/api/sync")
-            .header("Authorization", "Bearer $apiToken")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 

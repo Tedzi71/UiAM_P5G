@@ -58,7 +58,6 @@ class SettingsFragment : Fragment() {
 
         binding.etQoeServerUrl.setText(settingsManager.qoeServerUrl)
         binding.etStatsServerUrl.setText(settingsManager.statisticsServerUrl)
-        binding.etStatsApiToken.setText(settingsManager.statisticsApiToken)
     }
 
     private fun updateThemeUi() {
@@ -151,9 +150,7 @@ class SettingsFragment : Fragment() {
         if (!qoeUrl.isNullOrBlank()) {
             settingsManager.qoeServerUrl = qoeUrl
         }
-
         settingsManager.statisticsServerUrl = statsUrl
-        settingsManager.statisticsApiToken = binding.etStatsApiToken.text?.toString().orEmpty()
 
         Toast.makeText(requireContext(), "Settings saved successfully!", Toast.LENGTH_SHORT).show()
     }

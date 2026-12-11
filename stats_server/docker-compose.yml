@@ -8,5 +8,4 @@ services:
       - ./data:/app/data
     environment:
       P5G_STATS_DATA_DIR: /app/data
-      P5G_STATS_API_TOKEN: ${P5G_STATS_API_TOKEN:?Set P5G_STATS_API_TOKEN in stats_server/.env}
     restart: unless-stopped

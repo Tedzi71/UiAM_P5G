@@ -6,18 +6,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 DATA_DIR = Path(os.environ.get("P5G_STATS_DATA_DIR", "/app/data"))
 DATABASE_PATH = DATA_DIR / "statistics.db"
-API_TOKEN = os.environ.get("P5G_STATS_API_TOKEN", "")
 APP_DIR = Path(__file__).parent
 
 app = FastAPI(title="UiAM P5G Statistics Server", version="1.0.0")
-bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class SessionData(BaseModel):
@@ -75,17 +72,6 @@ def initialize_database() -> None:
         )
 
 
-def require_token(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> None:
-    if not API_TOKEN:
-        raise HTTPException(status_code=503, detail="Server API token is not configured")
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(status_code=401, detail="Bearer token required")
-    if not hmac.compare_digest(credentials.credentials, API_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid API token")
-
-
 @app.on_event("startup")
 def startup() -> None:
     initialize_database()
@@ -101,7 +87,7 @@ def dashboard() -> FileResponse:
     return FileResponse(APP_DIR / "index.html")
 
 
-@app.post("/api/sync", dependencies=[Depends(require_token)])
+@app.post("/api/sync")
 def sync_statistics(payload: SyncData) -> dict[str, int | str]:
     if len(payload.sessions) > 5000 or len(payload.qoe_results) > 5000:
         raise HTTPException(status_code=413, detail="Too many records in one sync")
@@ -173,7 +159,7 @@ def sync_statistics(payload: SyncData) -> dict[str, int | str]:
     }
 
 
-@app.get("/api/stats", dependencies=[Depends(require_token)])
+@app.get("/api/stats")
 def get_statistics() -> dict[str, list[dict[str, Any]]]:
     with get_connection() as connection:
         devices = [
