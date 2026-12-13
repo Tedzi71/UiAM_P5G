@@ -1,0 +1,410 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{float}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+\emergencystretch=1.5em
+
+\definecolor{primaryBlue}{HTML}{0D47A1}
+\definecolor{accentCyan}{HTML}{0277BD}
+\definecolor{codeBg}{HTML}{F5F7FA}
+\definecolor{codeBorder}{HTML}{CFD8DC}
+\definecolor{noteBg}{HTML}{EEF5FC}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    backgroundcolor=\color{codeBg},
+    frame=single,
+    rulecolor=\color{codeBorder},
+    breaklines=true,
+    columns=fullflexible,
+    keepspaces=true,
+    xleftmargin=6pt,
+    xrightmargin=6pt,
+    aboveskip=8pt,
+    belowskip=8pt
+}
+
+\newenvironment{notebox}[1][Uwaga]{%
+    \par\vspace{6pt}\noindent
+    \begin{tabular}{|p{\dimexpr\linewidth-2\tabcolsep-2\arrayrulewidth\relax}|}
+    \hline
+    \textbf{#1:}~
+}{%
+    \\ \hline
+    \end{tabular}
+    \par\vspace{6pt}
+}
+
+\title{\textbf{UiAM P5G} \\ \large Dokumentacja}
+\author{Bartosz Droździk 197884, Paweł Dziubich 197960, Paweł Gęsiński 197995, \\
+Artur Poczobut 198347, Krzysztof Taraszkiewicz 197796, Hanna Wieloszewska 198332}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+% \tableofcontents
+% \newpage
+
+% ==============================================================================
+\section{Wprowadzenie i cel systemu}
+% ==============================================================================
+
+\textbf{UiAM P5G} jest mobilną platformą pomiarową prywatnych sieci 5G. System wykorzystuje standardowy, nierootowany smartfon z systemem Android~12 lub nowszym (API~31+) umożliwiając jednoczesne zbieranie:
+\begin{itemize}[leftmargin=1.5em]
+    \item parametrów warstwy fizycznej radia (RF),
+    \item parametrów jakości usług sieciowych (QoS: opóźnienia, jitter, straty pakietów, przepływność DL/UL),
+    \item wskaźników jakości doświadczenia użytkownika podczas strumieniowania wideo,
+    \item danych geolokalizacyjnych (GPS) z możliwością wizualizacji na mapie.
+\end{itemize}
+
+Kluczowym założeniem projektowym jest brak konieczności posiadania uprawnień administratora oraz izolacja pomiarów od publicznego internetu poprzez kierowanie sond opóźnień bezpośrednio do elementów dostępnych w sieci, a testów obciążeniowych i strumieniowania wideo do lokalnych kontenerów serwerowych.
+
+% ==============================================================================
+\section{Architektura ogólna rozwiązania}
+% ==============================================================================
+
+Platforma opiera się na trzech komponentach:
+\begin{enumerate}[leftmargin=1.5em]
+    \item Aplikacja mobilna Android -- punkt pomiarowy realizujący zbieranie telemetrii RF/GPS, aktywne testy QoS/QoE, wizualizację przestrzenną oraz lokalne składowanie danych w bazie SQLite.
+    \item Serwer przepływności -- skonteneryzowany serwer \texttt{iperf3} uruchomiony jako klient radiowy (port \texttt{5201}), obsługujący pomiary przepływności TCP w kierunkach Downlink i Uplink.
+    \item Serwer multimedialny QoE -- skonteneryzowany serwer REST + HLS (FastAPI oraz FFmpeg, port \texttt{8080}), udostępniający materiały referencyjne i strumienie adaptacyjne (ABR) oraz źródłowe (SOURCE).
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.6cm and 0.9cm,
+    box/.style={rectangle, draw=primaryBlue, rounded corners=3pt, fill=white,
+                text width=3.9cm, align=center, font=\footnotesize, minimum height=0.85cm, inner sep=4pt},
+    srv/.style={rectangle, draw=accentCyan, rounded corners=3pt, fill=white,
+                text width=3.8cm, align=center, font=\footnotesize, minimum height=0.95cm, inner sep=4pt},
+    group/.style={rectangle, draw=black!45, dashed, rounded corners=5pt, inner sep=8pt},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, draw=black!75},
+    biarr/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, thick, draw=black!75}
+]
+
+% Android components
+\node[box] (ui) {\textbf{Warstwa UI}\\Dashboard, QoS, iperf,\\QoE, Test Lab, Mapa, Historia};
+\node[box, below=of ui] (svc) {\textbf{Silnik w tle}\\MeasurementService\\(Foreground + WakeLock)};
+\node[box, below=of svc] (rf) {\textbf{Telemetria RF i GPS}\\RadioCollector +\\LocationProvider};
+\node[box, right=1.0cm of svc] (probe) {\textbf{Sonda bramy UPF}\\GatewayDetector +\\GatewayPingProbe};
+\node[box, above=of probe] (iperf) {\textbf{Klient iperf3}\\IperfClient (TCP DL/UL)};
+\node[box, below=of probe] (player) {\textbf{Odtwarzacz QoE + MOS}\\Media3 ExoPlayer (HLS)};
+\node[box, below=of rf, xshift=2.45cm, text width=5.2cm] (db) {\textbf{Lokalna baza SQLite (v2)}\\Tabele: \texttt{sessions}, \texttt{samples}, \texttt{qoe\_results}};
+
+% Network / Servers
+\node[srv, right=2.0cm of probe] (upf) {\textbf{Brama komórkowa (UPF)}\\Domyślna brama interfejsu 5G};
+\node[srv, above=of upf] (iperfsrv) {\textbf{Kontener \texttt{iperf\_server}}\\ \texttt{iperf3 -s} (port 5201)};
+\node[srv, below=of upf] (mediasrv) {\textbf{Kontener \texttt{media\_server}}\\FastAPI + FFmpeg/NVENC (port 8080)};
+
+% Group frames
+\begin{scope}[on background layer]
+    \node[group, fill=blue!4, fit=(ui)(svc)(rf)(probe)(iperf)(player)(db),
+          label={[font=\footnotesize\bfseries, text=primaryBlue]above:Aplikacja mobilna Android (\texttt{uiam.p5g}, API 31+)}] {};
+    \node[group, fill=cyan!5, fit=(upf)(iperfsrv)(mediasrv),
+          label={[font=\footnotesize\bfseries, text=accentCyan]above:Prywatna sieć 5G / Sieć laboratoryjna}] {};
+\end{scope}
+
+% Internal edges
+\draw[biarr] (ui) -- (svc);
+\draw[arr] (svc) -- (rf);
+\draw[arr] (svc) -- (probe);
+\draw[arr] (ui) -- (iperf);
+\draw[arr] (ui.east) |- (player.west);
+\draw[arr] (rf.south) |- (db.west);
+\draw[arr] (player.south) |- (db.east);
+
+% External edges
+\draw[arr] (probe) -- node[above, font=\scriptsize, align=center]{} (upf);
+\draw[arr] (iperf) -- node[above, font=\scriptsize, align=center]{} (iperfsrv);
+\draw[arr] (player) -- node[above, font=\scriptsize, align=center]{} (mediasrv);
+
+\end{tikzpicture}%
+}
+\caption{Architektura logiczna platformy pomiarowej UiAM P5G.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Lokalny model danych (SQLite)}
+Wszystkie pomiary składowane są w lokalnej bazie \texttt{p5g\_measurements.db} w trzech głównych tabelach:
+\begin{itemize}[leftmargin=1.5em]
+    \item \texttt{sessions} -- metadane sesji pomiarowych (identyfikator, nazwa, czas rozpoczęcia i zakończenia, liczba próbek, przebyty dystans, dominująca technologia) oraz agregaty wyliczane przy zamknięciu sesji (średnie RSRP, SINR, średnie opóźnienie, maksymalna przepływność DL).
+    \item \texttt{samples} -- szereg czasowy próbek powiązanych z sesją (znacznik czasu, współrzędne GPS, wysokość, prędkość, dokładność, azymut, pełne parametry radiowe, wyniki pinga oraz przepływność \texttt{iperf3}).
+    \item \texttt{qoe\_results} -- wyniki testów wideo QoE (metadane materiału, tryb strumienia i odtwarzania, opóźnienie startu, liczba i łączny czas zacięć, zgubione klatki, średni bitrate, obiektywna i subiektywna ocena MOS, składowe ubytków jakości, migawka RF oraz pełna oś czasu 1~Hz w formacie JSON).
+\end{itemize}
+
+% ==============================================================================
+\section{Działanie aplikacji i jej modułów funkcjonalnych}
+% ==============================================================================
+
+Interfejs aplikacji składa się z czterech zakładek nawigacji dolnej (Dashboard, Historia, Test Lab, Ustawienia) oraz ekranów dedykowanych dla aktywnych sesji pomiarowych i mapy.
+
+\subsection{Dashboard}
+Ekran główny prezentuje w czasie rzeczywistym bieżący stan połączenia komórkowego:
+\begin{itemize}[leftmargin=1.5em]
+    \item wykrytą technologię sieciową, nazwę operatora oraz kod PLMN (MCC/MNC),
+    \item pasmo częstotliwościowe (np.\ \texttt{n78}), numer kanału ARFCN/EARFCN oraz identyfikatory komórki obsługującej (PCI, NCI, TAC),
+    \item poziomy sygnału SS-RSRP, SS-SINR oraz SS-RSRQ z dynamicznym kolorowaniem według progów 3GPP.
+\end{itemize}
+Z poziomu Dashboardu uruchamiane są trzy główne tryby badań: Sesja QoS, Test przepływności iperf3 oraz Test wideo QoE. W przypadku uruchomienia aplikacji na emulatorze bez fizycznego modemu aktywowany jest tryb emulacji sygnału 5G\_SA (Emulated) w paśmie n78.
+
+\subsection{Moduł telemetrii RF i geolokalizacji}
+Moduł akwizycji radiowej wykorzystuje wyłącznie standardowe API systemu Android (Telephony\-Manager i Telephony\-Callback), łącząc:
+\begin{enumerate}[leftmargin=1.5em]
+    \item Nasłuch zdarzeniowy -- natychmiastowe reakcje na zmianę komórki obsługującej, zmianę typu sieci (SA/NSA) oraz poziomu sygnału.
+    \item Okresowe odpytywanie (polling) -- regularny odczyt pełnej listy komórek i siły sygnału co zadany interwał (konfigurowalny w zakresie 1--360~s, domyślnie 1~s).
+\end{enumerate}
+W trybie 5G NSA (EN-DC) rejestrowane są równolegle parametry komórki kotwiczącej 4G LTE oraz komórki 5G NR. Wartości niedostępne lub fizycznie niepoprawne podlegają sanityzacji. Każda próbka RF jest łączona z danymi lokalizacyjnymi z odbiornika GPS i lokalizacji sieciowej (szerokość, długość, wysokość n.p.m., prędkość w~km/h, dokładność oraz azymut).
+
+\subsection{Moduł sesji QoS}
+Ciągłe pomiary terenowe realizowane są przez usługę pierwszoplanową (Foreground Service typu location) z aktywną blokadą wygaszania procesora (\texttt{PARTIAL\_WAKE\_LOCK}), dzięki czemu rejestracja przebiega nieprzerwanie także przy wygaszonym ekranie.
+
+Silnik pomiarowy uruchamia dwie niezależne pętle asynchroniczne:
+\begin{itemize}[leftmargin=1.5em]
+    \item Pętla RF + GPS -- zapisuje próbki radiowe i współrzędne bez przestojów wynikających z ewentualnych przekroczeń czasu oczekiwania sieci.
+    \item Pętla sondowania -- automatycznie wykrywa adres IP bramy domyślnej interfejsu komórkowego (lub korzysta z adresu wpisanego ręcznie) i wykonuje pomiary w trybie Dual-Mode:
+    \begin{enumerate}[leftmargin=1.5em]
+        \item \textit{Metoda podstawowa (ICMP Ping)}: wysyła pakiety Echo Request i wyznacza RTT (min/avg/max) oraz procent utraconych pakietów.
+        \item \textit{Metoda zapasowa (TCP Connect)}: w przypadku 100\% strat ICMP (np.\ blokada zapory lub UPF) automatycznie mierzy czas nawiązania połączenia TCP na porcie zapasowym (domyślnie \texttt{5201}). Aktywna odpowiedź \texttt{TCP RST} (\textit{Connection refused}) również traktowana jest jako poprawny pomiar RTT, ponieważ potwierdza dotarcie pakietu do stosu TCP bramy.
+    \end{enumerate}
+\end{itemize}
+Na podstawie kolejnych próbek opóźnienia $D_i$ wyznaczany jest wygładzony jitter zgodnie ze standardem RFC~3550:
+\begin{equation}
+    J_0 = 0, \qquad J_i = J_{i-1} + \frac{|D_i - D_{i-1}| - J_{i-1}}{16}
+\end{equation}
+
+\subsection{Moduł testów przepływności}
+Aplikacja zawiera w pełni natywną implementację protokołu sterującego i strumieniowania danych klienta \texttt{iperf3} (TCP) bez dołączania zewnętrznych plików binarnych NDK. Moduł pozwala na przeprowadzanie testów:
+\begin{itemize}[leftmargin=1.5em]
+    \item Download -- serwer wysyła dane do telefonu,
+    \item Upload -- telefon wysyła dane do serwera.
+\end{itemize}
+W trakcie testu (czas trwania 1--300~s, domyślnie 10~s) aplikacja raportuje chwilową przepływność w~Mbps co sekundę, koreluje ją z bieżącymi parametrami RF oraz pozycją GPS i zapisuje wynik jako odrębną sesję w lokalnej bazie.
+
+\subsection{Moduł oceny jakości wideo (QoE i MOS)}
+Moduł QoE współpracuje z serwerem \texttt{media\_server} i wykorzystuje odtwarzacz AndroidX Media3 ExoPlayer z obsługą protokołu HLS:
+\begin{itemize}[leftmargin=1.5em]
+    \item Zarządzanie materiałami: przesyłanie plików wideo na serwer, przeglądanie listy dostępnych strumieni oraz pobieranie pliku referencyjnego do lokalnej pamięci podręcznej.
+    \item Tryby strumieniowania:
+    \begin{itemize}
+        \item ABR (\texttt{master.m3u8}) -- adaptacyjny dobór rozdzielczości po stronie klienta; ExoPlayer na bieżąco szacuje przepustowość łącza 5G i poziom bufora, dynamicznie przełączając warianty drabiny jakości.
+        \item SOURCE (\texttt{source.m3u8}) -- odtwarzanie strumienia źródłowego bez rekompresji w celu maksymalnego obciążenia łącza i sprzętowego dekodera urządzenia.
+    \end{itemize}
+    \item Tryby testu: SEQUENTIAL (odtworzenie lokalnej kopii referencyjnej, a bezpośrednio po niej strumienia przez 5G dla bezpośredniego porównania wzrokowego) lub STREAM\_ONLY (wyłącznie strumień sieciowy).
+    \item Telemetria i model MOS: z częstotliwością 1~Hz rejestrowana jest oś czasu zawierająca bitrate, rozdzielczość, poziom bufora, zdarzenia przełączeń ABR (abr\_switch), zacięcia (stall), zgubione klatki oraz parametry RF. Po zakończeniu odtwarzania wyliczany jest obiektywny wskaźnik MOS (w skali 1,0--5,0) inspirowany rekomendacją \textbf{ITU-T P.1203}:
+    \begin{equation}
+        \text{MOS} = \min\Big(5.0,\ \max\big(1.0,\ 5.0 - I_{\text{coding}} - I_{\text{init}} - I_{\text{stall}} - I_{\text{drop}}\big)\Big)
+    \end{equation}
+    gdzie $I_{\text{coding}}$ oznacza ubytek jakości kodowania i rozdzielczości względem oryginału, $I_{\text{init}}$ karę za opóźnienie startu powyżej 1~s, $I_{\text{stall}}$ karę za liczbę i udział czasowy buforowania w trakcie odtwarzania, a $I_{\text{drop}}$ karę za zgubione klatki dekodera (powyżej 1\%). Użytkownik może uzupełnić wynik o własną, subiektywną ocenę MOS w skali 1--5.
+\end{itemize}
+
+\subsection{Test Lab}
+Moduł szybkiej diagnostyki umożliwiający wykonanie serii 5~prób pingowania (ICMP/TCP) z wyświetleniem podsumowania RTT, jittera RFC~3550, utraty pakietów oraz surowego logu sondy, bez tworzenia pełnej sesji w bazie danych.
+
+\subsection{Mapa pokrycia offline}
+Wizualizacja zarejestrowanych sesji oparta na bibliotece osmdroid (OpenStreetMap) z obsługą pracy offline:
+\begin{itemize}[leftmargin=1.5em]
+    \item renderowanie mapy ciepła (heatmapy) z opcjonalną warstwą punktów pomiarowych,
+    \item przełączanie wyświetlanej metryki: RSRP, SINR, Opóźnienie bramy, Przepływność oraz Technologia,
+    \item konfiguracja własnych progów kolorystycznych 3GPP oraz inspekcja szczegółowej telemetrii wybranego punktu po jego dotknięciu.
+\end{itemize}
+
+\subsection{Historia, scalanie sesji, eksport i import}
+Zakładka Historia udostępnia widok sesji QoS/RF oraz wyników QoE, oferując:
+\begin{itemize}[leftmargin=1.5em]
+    \item Scalanie sesji -- łączenie kilku niezależnych pomiarów w jedną wspólną sesję w celu wygenerowania zbiorczej mapy pokrycia.
+    \item Eksport danych: sesje QoS/RF do formatów CSV oraz GeoJSON; testy QoE do formatów JSON (z pełną osią czasu 1~Hz) oraz CSV.
+    \item Import danych: wczytywanie wyeksportowanych wcześniej plików CSV, GeoJSON i QoE JSON do bazy aplikacji.
+\end{itemize}
+
+\subsection{Ustawienia}
+Centralny panel konfiguracji (zapisywanej w SharedPreferences) obejmujący: tryb wykrywania bramy (automatyczny/ręczny i port TCP fallback), adres IP, port i czas trwania testu \texttt{iperf3}, interwały próbkowania RF i pingów, adres URL serwera \texttt{media\_server} oraz wybór motywu wizualnego (ciemny/jasny).
+
+% ==============================================================================
+\section{Opis serwerów (infrastruktura backendowa)}
+% ==============================================================================
+
+Oba serwery zostały przygotowane w postaci niezależnych kontenerów Docker i przeznaczone są do wdrożenia w sieci lokalnej lub w sieci danych (DN) prywatnej sieci 5G.
+
+\subsection{Serwer przepływności -- \texttt{iperf\_server}}
+Kontener \texttt{p5g-iperf3-server} uruchamia demona \texttt{iperf3 -s} nasłuchującego na porcie 5201 (TCP/UDP). Został zaprojektowany z myślą o ciągłej pracy laboratoryjnej:
+\begin{itemize}[leftmargin=1.5em]
+    \item Samonaprawialność: proces nadzorowany jest przez \texttt{tini} oraz skrypt \texttt{entrypoint.sh}, który w razie awarii lub zakończenia procesu automatycznie wznawia \texttt{iperf3} w ciągu 1~sekundy. Polityka Docker ustawiona jest na \texttt{restart: unless-stopped}.
+    \item Kontrola stanu i zasobów: wbudowany healthcheck sprawdza co 15~s obecność procesu i otwartego gniazda TCP~5201; limity kontenera wynoszą 256~MB RAM, 1~CPU, 64~PID oraz rotację logów (3~pliki po 10~MB).
+    \item Dostosowanie do sieci 5G: sieć kontenerowa typu bridge ma jawnie ustawione MTU = 1360 bajtów, co minimalizuje ryzyko fragmentacji pakietów przy enkapsulacji GTP w rdzeniu sieci komórkowej.
+\end{itemize}
+
+\subsection{Serwer multimedialny QoE}
+Kontener \texttt{p5g-qoe-server} bazuje na obrazie Python~3.11 z frameworkiem FastAPI, serwerem ASGI Uvicorn oraz pakietem FFmpeg / ffprobe i nasłuchuje na porcie 8080. Domyślny limit rozmiaru przesyłanego pliku wideo wynosi 4096~MB (\texttt{P5G\_MAX\_UPLOAD\_MB}).
+
+Po przesłaniu materiału wideo serwer analizuje jego metadane (ffprobe) i uruchamia w tle równoległe pakowanie HLS:
+\begin{itemize}[leftmargin=1.5em]
+    \item Strumień SOURCE (\texttt{source.m3u8}): bezstratny remux (\texttt{-c copy}) do 2-sekundowych segmentów \texttt{.ts} bez rekompresji.
+    \item Drabina ABR (\texttt{master.m3u8}): transkodowanie wariantów o wysokości nieprzekraczającej rozdzielczości źródłowej (brak upscalingu) z wyrównaniem klatek kluczowych (\texttt{-g 60}) i 2-sekundowymi segmentami. Serwer automatycznie wykrywa akcelerację NVIDIA NVENC (\texttt{h264\_nvenc}), a w razie braku GPU przełącza się na kodowanie CPU (\texttt{libx264}).
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Drabina wariantów jakości (ABR) generowana przez \texttt{media\_server}.}
+\label{tab:abr_ladder}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Wariant} & \textbf{Wysokość} & \textbf{Bitrate wideo} & \textbf{Maxrate} & \textbf{Rozmiar bufora} \\ \midrule
+\texttt{2160p} & 2160 px & 20\,000 kbps & 24\,000 kbps & 40\,000 kbps \\
+\texttt{1080p} & 1080 px & 6\,000 kbps  & 7\,500 kbps  & 12\,000 kbps \\
+\texttt{720p}  & 720 px  & 3\,000 kbps  & 3\,800 kbps  & 6\,000 kbps  \\
+\texttt{480p}  & 480 px  & 1\,200 kbps  & 1\,600 kbps  & 2\,400 kbps  \\ \bottomrule
+\end{tabular}
+\end{table}
+
+Wszystkie playlisty \texttt{.m3u8} i segmenty \texttt{.ts} serwowane są z nagłówkiem \texttt{Cache-Control: no-store, no-cache, must-revalidate, max-age=0}, co gwarantuje każdorazowy transfer przez łącze 5G.
+
+\begin{table}[H]
+\centering
+\caption{Główne punkty końcowe REST API serwera \texttt{media\_server}.}
+\label{tab:media_endpoints}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Endpoint} & \textbf{Przeznaczenie} \\ \midrule
+\texttt{GET /health} & Status serwera oraz informacja o dostępności akceleracji NVIDIA NVENC. \\
+\texttt{GET /api/videos} & Lista wgranych materiałów wideo wraz z metadanymi i adresami URL strumieni ABR/SOURCE. \\
+\texttt{POST /api/videos/upload} & Przesłanie pliku wideo (\texttt{multipart/form-data}), analiza \texttt{ffprobe} i uruchomienie pakowania HLS. \\
+\texttt{GET /api/videos/\{id\}/download} & Pobranie oryginalnego pliku referencyjnego na urządzenie klienckie. \\
+\texttt{DELETE /api/videos/\{id\}} & Usunięcie pliku źródłowego, metadanych oraz segmentów HLS. \\
+\texttt{GET /streams/\{id\}/\{file\}} & Udostępnianie playlist \texttt{.m3u8} i segmentów \texttt{.ts} bez buforowania HTTP. \\ \bottomrule
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+\section{Opis przygotowanego scenariusza pomiarowego}
+% ==============================================================================
+
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item Przygotowanie infrastruktury i konfiguracja:
+    Uruchomienie kontenerów \texttt{iperf\_server} (port~5201) i \texttt{media\_server} (port~8080) w sieci docelowej oraz wgranie na serwer multimedialny materiału referencyjnego wysokiej jakości (np.\ 4K) z poczekaniem na wygenerowanie wariantów HLS. Skonfigurowanie adresów serwerów oraz interwału próbkowania (np.\ 1~s) w ustawieniach aplikacji.
+    \item Weryfikacja łącza (Dashboard i Test Lab):
+    Potwierdzenie na Dashboardzie rejestracji terminala w badanej sieci (\texttt{5G\_SA} / \texttt{5G\_NSA}, oczekiwane pasmo i PCI) oraz wykonanie kontrolnej serii 5~prób sondowania bramy w zakładce Test Lab w celu sprawdzenia bazowego RTT i aktywnej metody (ICMP/TCP).
+    \item Etap~1 -- Pomiary pokrycia i opóźnień:
+    Uruchomienie sesji QoS i przebycie zaplanowanej trasy. Aplikacja w tle rejestruje geotagowane próbki RF oraz opóźnienia/jitter/straty do bramy. W razie potrzeby kilka sesji cząstkowych jest scalanych w zakładce Historia.
+    \item Etap~2 -- Punktowe pomiary przepływności (\texttt{iperf3}):
+    W reprezentatywnych punktach trasy (np.\ strefa bezpośredniej widoczności stacji bazowej gNodeB, krawędź komórki, pomieszczenia o dużym tłumieniu) wykonanie testów Download oraz Upload, rejestrujących przepływność wraz z towarzyszącymi wartościami RSRP i SINR.
+    \item Etap~3 -- Testy jakości wideo (QoE ABR vs.\ SOURCE):
+    W wybranych punktach lub w ruchu przeprowadzenie sesji odtwarzania wideo w trybach ABR oraz SOURCE (opcjonalnie z lokalnym porównaniem referencyjnym SEQUENTIAL). Zebranie parametrów płynności odtwarzania, automatyczne wyznaczenie obiektywnego MOS oraz zapis subiektywnej oceny badacza.
+    \item Wizualizacja i analiza:
+    Ocena rozkładu przestrzennego parametrów na Mapie offline (heatmapy RSRP, SINR, opóźnień), a następnie eksport sesji do GeoJSON oraz CSV/JSON (korelacja RF $\leftrightarrow$ QoS $\leftrightarrow$ QoE).
+\end{enumerate}
+
+% ==============================================================================
+\section{Opis użytych narzędzi i technologii}
+% ==============================================================================
+
+Zestawienie głównych narzędzi, bibliotek oraz technologii wykorzystanych w poszczególnych warstwach systemu przedstawiono w tabeli~\ref{tab:tools}.
+
+\begin{table}[H]
+\centering
+\caption{Narzędzia i technologie zastosowane w projekcie UiAM P5G.}
+\label{tab:tools}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Obszar} & \textbf{Narzędzie / Technologia} & \textbf{Rola w rozwiązaniu} \\ \midrule
+Aplikacja mobilna & Kotlin, Android SDK (API~31--36), Java~17, Gradle & Natywna aplikacja dla nierootowanych urządzeń Android~12+. \\
+Przetwarzanie w tle & Kotlin Coroutines, Foreground Service, WakeLock & Niezależne pętle telemetrii RF/GPS i sondowania sieci przy wygaszonym ekranie. \\
+Telemetria i sieć & \texttt{TelephonyManager}, \texttt{ConnectivityManager}, \texttt{LocationManager} & Odczyt parametrów 5G NR / LTE, detekcja bramy UPF, geolokalizacja. \\
+Odtwarzacz QoE & AndroidX Media3 ExoPlayer (\texttt{media3-\allowbreak exoplayer-\allowbreak hls}~1.4.1) & Odtwarzanie HLS (ABR/SOURCE), adaptacja pasma i zbieranie metryk odtwarzania. \\
+Komunikacja REST & OkHttp~4.12.0 & Przesyłanie, listowanie i pobieranie materiałów wideo z \texttt{media\_server}. \\
+Mapy i UI & \texttt{osmdroid}~6.1.20 (OpenStreetMap), Material Components & Mapy offline, interpolowana mapa ciepła i interfejs użytkownika. \\
+Składowanie danych & SQLite (baza lokalna v2), \texttt{SharedPreferences} & Lokalne przechowywanie sesji, próbek, wyników QoE i konfiguracji. \\
+Serwer przepływności & Docker, Docker Compose, \texttt{iperf3}, \texttt{tini} & Samonaprawialny kontener pomiaru przepływności TCP/UDP (port~5201, MTU~1360). \\
+Serwer multimedialny & Python~3.11, FastAPI, Uvicorn, FFmpeg/\texttt{ffprobe}, NVIDIA NVENC & REST API oraz pakowanie/transkodowanie strumieni HLS ABR i SOURCE (port~8080). \\
+Analiza zewnętrzna & QGIS (GeoJSON), Python / MATLAB / Excel (CSV, JSON) & Zaawansowane mapy GIS, analiza statystyczna i raportowanie wyników. \\ 
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Znaczna część kodu w projekcie została wygenerowana za pomocą narzędzia Google Antigravity z wykorzystaniem modeli Gemini Hydrogen oraz Neon.
+
+% ==============================================================================
+\section{Instrukcja uruchomienia przygotowanego rozwiązania}
+% ==============================================================================
+
+\subsection{Wymagania wstępne}
+\begin{itemize}[leftmargin=1.5em]
+    \item Host serwerowy (Linux lub Windows z WSL2): zainstalowany Docker oraz Docker Compose. Dla sprzętowego kodowania wideo w \texttt{media\_server} dodatkowo karta graficzna NVIDIA oraz \texttt{NVIDIA Container Toolkit}.
+    \item Środowisko budowania aplikacji: Android Studio lub zestaw JDK~17 + Android SDK (API~36) z narzędziem \texttt{adb}.
+    \item Urządzenie pomiarowe: smartfon z systemem Android~12+ (API~31+) (lub emulator Androida do testów funkcjonalnych) posiadający moduł 5G.
+    \item Zapora sieciowa (Firewall): otwarte porty 5201 (TCP/UDP) oraz 8080 (TCP) na hoście serwerowym.
+\end{itemize}
+
+\subsection{Uruchomienie serwera przepływności}
+W katalogu \texttt{iperf\_server/} zbuduj obraz i uruchom kontener w tle:
+\begin{lstlisting}[language=bash]
+cd iperf_server
+docker compose up -d --build
+docker compose ps
+\end{lstlisting}
+Po kilku sekundach kontener \texttt{p5g-iperf3-server} powinien uzyskać status \texttt{healthy}. Zatrzymanie usługi realizuje polecenie \texttt{docker compose down}.
+
+\subsection{Uruchomienie serwera multimedialnego (\texttt{media\_server})}
+\begin{notebox}[Uwaga dotycząca akceleracji GPU (NVIDIA NVENC)]
+Plik \texttt{media\_server/docker-compose.yml} zawiera domyślnie aktywną sekcję \texttt{deploy.resources.reservations.devices} rezerwującą kartę GPU NVIDIA. W przypadku uruchamiania serwera na maszynie bez GPU NVIDIA lub bez NVIDIA Container Toolkit należy zakomentować albo usunąć cały blok \texttt{deploy:} przed uruchomieniem kontenera. Serwer automatycznie wykryje brak NVENC i przełączy się na kodowanie programowe CPU (\texttt{libx264}).
+\end{notebox}
+
+W katalogu \texttt{media\_server/} uruchom kontener i zweryfikuj jego stan:
+\begin{lstlisting}[language=bash]
+cd media_server
+docker compose up -d --build
+curl http://localhost:8080/health
+\end{lstlisting}
+Prawidłowo działający serwer zwraca odpowiedź JSON ze statusem oraz informacją o dostępności kodera NVENC.
+
+\subsection{Kompilacja i instalacja aplikacji mobilnej}
+\paragraph{Wariant A -- Android Studio:}
+\begin{enumerate}[leftmargin=1.5em]
+    \item Otwórz katalog główny projektu (\texttt{P5G}) w Android Studio i poczekaj na zakończenie synchronizacji Gradle.
+    \item Podłącz telefon z włączonym debugowaniem USB (lub uruchom emulator API~31+) i wybierz Run (\texttt{app}).
+\end{enumerate}
+
+\paragraph{Wariant B -- Linia poleceń (Gradle + ADB):}
+W katalogu głównym projektu zbuduj pakiet instalacyjny APK i wgraj go na podłączone urządzenie:
+\begin{lstlisting}[language=bash]
+# Windows (PowerShell):
+.\gradlew.bat assembleDebug
+
+# Linux / macOS:
+./gradlew assembleDebug
+
+# Instalacja na podlaczonym telefonie:
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+\end{lstlisting}
+
+\subsection{Pierwsze uruchomienie i konfiguracja w aplikacji}
+\begin{enumerate}[leftmargin=1.5em]
+    \item Po pierwszym uruchomieniu zaakceptuj wymagane uprawnienia systemowe: Dokładna lokalizacja (zalecane zezwolenie również w tle dla długich sesji QoS), Stan telefonu (wymagane do odczytu parametrów sieci komórkowej) oraz Powiadomienia.
+    \item Przejdź do zakładki Ustawienia i skonfiguruj parametry połączenia:
+    \begin{itemize}
+        \item Gateway: pozostaw tryb automatyczny (\textit{Auto}) lub wpisz ręcznie adres IP bramy (np.\ \texttt{10.45.0.1}).
+        \item iperf3 Server IP / Port: podaj osiągalny adres IPv4 hosta z kontenerem \texttt{iperf\_server} oraz port \texttt{5201} (dla emulatora Androida użyj adresu \texttt{10.0.2.2}).
+        \item QoE Server URL: podaj adres \nolinkurl{http://<IP_HOSTA>:8080} (dla emulatora: \nolinkurl{http://10.0.2.2:8080}).
+        \item Interwały próbkowania: dostosuj częstość próbkowania RF i sondy ping (domyślnie \texttt{1~s}).
+    \end{itemize}
+    \item Przejdź do zakładki Test Lab w celu weryfikacji łączności z bramą UPF, a następnie rozpocznij właściwe pomiary z ekranu Dashboard.
+\end{enumerate}
+
+\end{document}
