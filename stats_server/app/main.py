@@ -19,7 +19,7 @@ DATA_DIR = Path(os.environ.get("P5G_STATS_DATA_DIR", "/app/data"))
 DATABASE_PATH = DATA_DIR / "statistics.db"
 APP_DIR = Path(__file__).parent
 
-app = FastAPI(title="UiAM P5G Distributed QoS/QoE Analytics Hub", version="2.1.0")
+app = FastAPI(title="UiAM P5G Distributed QoS/QoE Analytics Hub", version="2.2.1")
 
 
 class SessionData(BaseModel):
@@ -392,14 +392,14 @@ async def import_csv(
     headers_lower = {h.strip().lower() for h in (reader.fieldnames or [])}
     detected_type = record_type
     if detected_type == "auto":
-        qoe_hints = {"videoname", "subjectivemos", "estimatedmos", "startupdelayms", "stallcount", "mos"}
+        qoe_hints = {"qoe_id", "videoname", "subjectivemos", "estimatedmos", "startupdelayms", "stallcount", "mos", "video_name", "estimated_mos"}
         detected_type = "qoe" if headers_lower.intersection(qoe_hints) else "qos"
 
-    csv_device_id = _pick(rows[0], ["device_id", "deviceId", "device", "terminal_id"], "")
+    csv_device_id = _pick(rows[0], ["device_id", "deviceId", "device", "terminal_id", "user_id"], "")
     clean_stem = Path(file.filename or "node").name.replace(".csv.txt", "").replace(".csv", "").replace(".txt", "")
     final_device_id = (device_id.strip() or csv_device_id or f"csv-{clean_stem}")[:128]
     final_model = device_model.strip() or _pick(rows[0], ["device_model", "deviceModel", "model"], "")
-    final_node = node_name.strip() or _pick(rows[0], ["node_name", "nodeName", "location", "site"], "")
+    final_node = node_name.strip() or _pick(rows[0], ["node_name", "nodeName", "location", "site", "user_name"], "")
     final_os = os_version.strip() or _pick(rows[0], ["os_version", "osVersion", "android_version"], "")
     final_modem = modem_info.strip() or _pick(rows[0], ["modem_info", "modemInfo", "band", "nr_state"], "")
 
@@ -411,15 +411,27 @@ async def import_csv(
         if detected_type == "qoe":
             imported_qoe = 0
             for idx, r in enumerate(rows):
-                ts = _parse_timestamp_ms(_pick(r, ["timestamp", "time", "ts"], ""), now_ms + idx * 1000)
+                ts = _parse_timestamp_ms(_pick(r, ["timestamp_epoch", "timestamp", "time", "ts"], ""), now_ms + idx * 1000)
                 video_name = _pick(r, ["videoName", "video_name", "video"], f"Video Test #{idx + 1}")
+                acc = _to_float(_pick(r, ["accuracy_m", "accuracy", "gps_accuracy"], 0.0))
+                lat_coord = _to_float(_pick(r, ["latitude", "lat"], 0.0))
+                lon_coord = _to_float(_pick(r, ["longitude", "lon", "lng"], 0.0))
+                if acc > 15.0:
+                    lat_coord, lon_coord = 0.0, 0.0
+
+                raw_rsrp = _to_float(_pick(r, ["nr_ss_rsrp_dbm", "ss_rsrp_dbm", "rsrp", "rsrp_dbm"], -140.0), -140.0)
+                raw_sinr = _to_float(_pick(r, ["nr_ss_sinr_db", "ss_sinr_db", "sinr", "sinr_db"], -23.0), -23.0)
+
                 stable_id = int(hashlib.sha1(f"{final_device_id}:{ts}:{video_name}:{idx}".encode()).hexdigest()[:12], 16)
                 result_obj = {
                     "id": stable_id,
                     "videoName": video_name,
                     "networkType": _pick(r, ["networkType", "network_type", "network"], "5G NR"),
                     "timestamp": ts,
-                    "videoResolution": _pick(r, ["videoResolution", "resolution"], "1080p"),
+                    "latitude": lat_coord,
+                    "longitude": lon_coord,
+                    "pci": str(_pick(r, ["nr_pci", "pci"], "")).strip(),
+                    "videoResolution": _pick(r, ["videoResolution", "video_resolution", "resolution"], "1080p"),
                     "playbackMode": _pick(r, ["playbackMode", "playback_mode"], "DASH"),
                     "streamMode": _pick(r, ["streamMode", "stream_mode"], "5G-P5G"),
                     "subjectiveMos": _to_float(_pick(r, ["subjectiveMos", "subjective_mos", "mos"], 4.0)),
@@ -427,8 +439,8 @@ async def import_csv(
                     "startupDelayMs": _to_int(_pick(r, ["startupDelayMs", "startup_delay_ms", "startup"], 250)),
                     "stallCount": _to_int(_pick(r, ["stallCount", "stall_count", "stalls"], 0)),
                     "avgBitrateKbps": _to_float(_pick(r, ["avgBitrateKbps", "avg_bitrate_kbps", "bitrate"], 12000)),
-                    "rsrpDbm": _to_float(_pick(r, ["ss_rsrp_dbm", "rsrp", "rsrp_dbm"], 0.0)) or None,
-                    "sinrDb": _to_float(_pick(r, ["ss_sinr_db", "sinr", "sinr_db"], 0.0)) or None,
+                    "rsrpDbm": raw_rsrp if -139 < raw_rsrp < -20 else None,
+                    "sinrDb": raw_sinr if -22.5 < raw_sinr < 60 else None,
                 }
                 connection.execute(
                     """
@@ -445,7 +457,7 @@ async def import_csv(
             default_sess = session_name.strip() or f"CSV: {clean_stem}"
             for idx, r in enumerate(rows):
                 s_name = _pick(r, ["sessionName", "session_name", "session"], default_sess)
-                ts = _parse_timestamp_ms(_pick(r, ["timestamp", "time", "ts"], ""), now_ms + idx * 1000)
+                ts = _parse_timestamp_ms(_pick(r, ["timestamp_epoch", "timestamp", "time", "ts"], ""), now_ms + idx * 1000)
 
                 acc = _to_float(_pick(r, ["accuracy_m", "accuracy", "gps_accuracy"], 0.0))
                 speed = _to_float(_pick(r, ["speed_kmh", "speed"], 0.0))
@@ -889,7 +901,7 @@ def export_geojson(device_id: str | None = None, session_id: str | None = None) 
                         "type": "Feature",
                         "geometry": {"type": "Point", "coordinates": coord},
                         "properties": {
-                            "feature_type": "sample",
+                            "feature_type": "qos_sample",
                             "device_id": dev_id,
                             "node_name": dev.get("node_name", ""),
                             "session_id": s_id,
@@ -923,6 +935,35 @@ def export_geojson(device_id: str | None = None, session_id: str | None = None) 
                 }
             )
 
+    for item in raw["qoe_results"]:
+        dev_id = item["device_id"]
+        if device_id and device_id != "ALL" and dev_id != device_id:
+            continue
+        dev = devices_map.get(dev_id, {})
+        r = item["result"]
+        lat = r.get("latitude") or r.get("lat")
+        lon = r.get("longitude") or r.get("lon") or r.get("lng")
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and (abs(lat) > 0.1 or abs(lon) > 0.1):
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [float(lon), float(lat)]},
+                    "properties": {
+                        "feature_type": "qoe_result",
+                        "device_id": dev_id,
+                        "node_name": dev.get("node_name", ""),
+                        "timestamp": r.get("timestamp"),
+                        "video_name": r.get("videoName", ""),
+                        "resolution": r.get("videoResolution", ""),
+                        "estimated_mos": r.get("estimatedMos"),
+                        "subjective_mos": r.get("subjectiveMos"),
+                        "startup_delay_ms": r.get("startupDelayMs"),
+                        "stall_count": r.get("stallCount"),
+                        "avg_bitrate_kbps": r.get("avgBitrateKbps"),
+                    },
+                }
+            )
+
     geojson = {"type": "FeatureCollection", "features": features}
     return Response(
         content=json.dumps(geojson, ensure_ascii=False, indent=2),
@@ -946,6 +987,8 @@ def export_centralized_csv(kind: str = "qos", device_id: str | None = None, sess
                 "device_model",
                 "modem_info",
                 "timestamp",
+                "latitude",
+                "longitude",
                 "videoName",
                 "networkType",
                 "videoResolution",
@@ -956,6 +999,8 @@ def export_centralized_csv(kind: str = "qos", device_id: str | None = None, sess
                 "startupDelayMs",
                 "stallCount",
                 "avgBitrateKbps",
+                "rsrp_dbm",
+                "sinr_db",
             ]
         )
         for item in raw["qoe_results"]:
@@ -970,6 +1015,8 @@ def export_centralized_csv(kind: str = "qos", device_id: str | None = None, sess
                     dev.get("device_model", ""),
                     dev.get("modem_info", ""),
                     r.get("timestamp", ""),
+                    r.get("latitude", ""),
+                    r.get("longitude", ""),
                     r.get("videoName", ""),
                     r.get("networkType", ""),
                     r.get("videoResolution", ""),
@@ -980,6 +1027,8 @@ def export_centralized_csv(kind: str = "qos", device_id: str | None = None, sess
                     r.get("startupDelayMs", ""),
                     r.get("stallCount", ""),
                     r.get("avgBitrateKbps", ""),
+                    r.get("rsrpDbm", ""),
+                    r.get("sinrDb", ""),
                 ]
             )
         filename = "uian_p5g_centralized_qoe.csv"

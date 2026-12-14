@@ -61,7 +61,7 @@ class ImportManager(private val context: Context) {
                             endTime = parsed.endTime,
                             dominantNet = parsed.dominantNetwork,
                             notes = "Imported from GeoJSON ($fileName)",
-                            samples = parsed.samples
+                                                        samples = parsed.samples
                         )
                         ImportResult(
                             true,
@@ -79,8 +79,8 @@ class ImportManager(private val context: Context) {
             if (lines.size < 2) {
                 return ImportResult(false, errorMessage = "CSV has no data rows")
             }
-            val header = parseCsvLine(lines.first())
-            if (header.firstOrNull()?.startsWith("QoE_ID") == true) {
+            val header = parseCsvLine(lines.first()).map { it.trim().removePrefix("\uFEFF") }
+            if (header.contains("QoE_ID") || header.contains("Estimated_MOS") || header.contains("Video_Name")) {
                 val qoeList = parseQoeCsv(lines)
                 for (q in qoeList) {
                     dbManager.insertQoeResult(q)
@@ -91,7 +91,7 @@ class ImportManager(private val context: Context) {
                     importedName = fileName,
                     recordCount = qoeList.size
                 )
-            } else if (header.firstOrNull()?.startsWith("Sample_ID") == true || header.contains("Latitude")) {
+            } else if (header.contains("Sample_ID") || header.contains("Latitude")) {
                 val parsed = parseQosCsv(lines, fallbackName = stripExt(fileName))
                 dbManager.insertImportedSession(
                     name = parsed.sessionName,
@@ -99,7 +99,7 @@ class ImportManager(private val context: Context) {
                     endTime = parsed.endTime,
                     dominantNet = parsed.dominantNetwork,
                     notes = "Imported from CSV ($fileName)",
-                    samples = parsed.samples
+                                                samples = parsed.samples
                 )
                 ImportResult(
                     true,
@@ -121,7 +121,7 @@ class ImportManager(private val context: Context) {
         val dominantNetProp = props?.optString("dominantNetwork")?.takeIf { it.isNotBlank() }
 
         val features = root.optJSONArray("features")
-            ?: throw IllegalArgumentException("GeoJSON missing features array")
+        ?: throw IllegalArgumentException("GeoJSON missing features array")
 
         val samples = mutableListOf<MeasurementSample>()
         for (i in 0 until features.length()) {
@@ -144,24 +144,24 @@ class ImportManager(private val context: Context) {
                     longitude = lon,
                     altitude = alt,
                     speedKmh = p.optDouble("speedKmh", 0.0).toFloat(),
-                    accuracyMeters = p.optDouble("accuracyM", 0.0).toFloat(),
-                    networkType = netType,
-                    operatorName = p.optString("operator", ""),
-                    nrBand = p.optString("nrBand", ""),
-                    nrArfcn = p.optInt("nrArfcn", 0),
-                    nrPci = p.optInt("nrPci", -1),
-                    nrNci = p.optLong("nrNci", -1L),
-                    nrSsRsrp = p.optInt("ssRsrp", -140),
-                    nrSsRsrq = p.optInt("ssRsrq", -40),
-                    nrSsSinr = p.optInt("ssSinr", -23),
-                    lteRsrp = p.optInt("lteRsrp", -140),
-                    gatewayIp = p.optString("gatewayIp", ""),
-                    gatewayLatencyMs = p.optDouble("gatewayLatencyMs", 0.0),
-                    gatewayJitterMs = p.optDouble("gatewayJitterMs", 0.0),
-                    packetLossPct = p.optDouble("packetLossPct", 0.0),
-                    probeMethod = p.optString("probeMethod", "ICMP"),
-                    iperfDlMbps = p.optDouble("iperfDlMbps", 0.0),
-                    iperfUlMbps = p.optDouble("iperfUlMbps", 0.0)
+                                  accuracyMeters = p.optDouble("accuracyM", 0.0).toFloat(),
+                                  networkType = netType,
+                                  operatorName = p.optString("operator", ""),
+                                  nrBand = p.optString("nrBand", ""),
+                                  nrArfcn = p.optInt("nrArfcn", 0),
+                                  nrPci = p.optInt("nrPci", -1),
+                                  nrNci = p.optLong("nrNci", -1L),
+                                  nrSsRsrp = p.optInt("ssRsrp", -140),
+                                  nrSsRsrq = p.optInt("ssRsrq", -40),
+                                  nrSsSinr = p.optInt("ssSinr", -23),
+                                  lteRsrp = p.optInt("lteRsrp", -140),
+                                  gatewayIp = p.optString("gatewayIp", ""),
+                                  gatewayLatencyMs = p.optDouble("gatewayLatencyMs", 0.0),
+                                  gatewayJitterMs = p.optDouble("gatewayJitterMs", 0.0),
+                                  packetLossPct = p.optDouble("packetLossPct", 0.0),
+                                  probeMethod = p.optString("probeMethod", "ICMP"),
+                                  iperfDlMbps = p.optDouble("iperfDlMbps", 0.0),
+                                  iperfUlMbps = p.optDouble("iperfUlMbps", 0.0)
                 )
             )
         }
@@ -177,57 +177,63 @@ class ImportManager(private val context: Context) {
     }
 
     internal fun parseQosCsv(lines: List<String>, fallbackName: String): ParsedQosImport {
-        val header = parseCsvLine(lines.first())
-        val idx = header.withIndex().associate { it.value.trim() to it.index }
+        val header = parseCsvLine(lines.first()).map { it.trim().removePrefix("\uFEFF") }
+        val idx = header.withIndex().associate { it.value to it.index }
 
         fun col(row: List<String>, name: String, default: String = ""): String {
             val i = idx[name] ?: return default
             return row.getOrNull(i)?.trim() ?: default
         }
 
+        var parsedSessionName = fallbackName
         val samples = mutableListOf<MeasurementSample>()
         for (lineIdx in 1 until lines.size) {
             val row = parseCsvLine(lines[lineIdx])
             if (row.size < 5) continue
 
-            val tsEpoch = col(row, "Timestamp_Epoch").toLongOrNull()
+                if (lineIdx == 1) {
+                    val sName = col(row, "Session_Name")
+                    if (sName.isNotBlank()) parsedSessionName = sName
+                }
+
+                val tsEpoch = col(row, "Timestamp_Epoch").toLongOrNull()
                 ?: parseUtcTimestamp(col(row, "DateTime_UTC"))
 
-            samples.add(
-                MeasurementSample(
-                    sessionId = 0L,
-                    timestamp = tsEpoch,
-                    latitude = col(row, "Latitude").toDoubleOrNull() ?: 0.0,
-                    longitude = col(row, "Longitude").toDoubleOrNull() ?: 0.0,
-                    altitude = col(row, "Altitude_m").toDoubleOrNull() ?: 0.0,
-                    speedKmh = col(row, "Speed_kmh").toFloatOrNull() ?: 0f,
-                    accuracyMeters = col(row, "Accuracy_m").toFloatOrNull() ?: 0f,
-                    bearingDegrees = col(row, "Bearing_deg").toFloatOrNull() ?: 0f,
-                    networkType = col(row, "Network_Type", "UNKNOWN"),
-                    operatorName = col(row, "Operator"),
-                    mccMnc = col(row, "MCC_MNC"),
-                    nrBand = col(row, "NR_Band"),
-                    nrArfcn = col(row, "NR_ARFCN").toIntOrNull() ?: 0,
-                    nrPci = col(row, "NR_PCI").toIntOrNull() ?: -1,
-                    nrNci = col(row, "NR_NCI").toLongOrNull() ?: -1L,
-                    nrSsRsrp = col(row, "SS_RSRP_dBm").toIntOrNull() ?: -140,
-                    nrSsRsrq = col(row, "SS_RSRQ_dB").toIntOrNull() ?: -40,
-                    nrSsSinr = col(row, "SS_SINR_dB").toIntOrNull() ?: -23,
-                    lteBand = col(row, "LTE_Band"),
-                    ltePci = col(row, "LTE_PCI").toIntOrNull() ?: -1,
-                    lteEarfcn = col(row, "LTE_EARFCN").toIntOrNull() ?: 0,
-                    lteRsrp = col(row, "LTE_RSRP_dBm").toIntOrNull() ?: -140,
-                    lteRsrq = col(row, "LTE_RSRQ_dB").toIntOrNull() ?: -40,
-                    lteSinr = col(row, "LTE_SINR_dB").toIntOrNull() ?: -23,
-                    gatewayIp = col(row, "Gateway_IP"),
-                    gatewayLatencyMs = col(row, "Gateway_Latency_ms").toDoubleOrNull() ?: 0.0,
-                    gatewayJitterMs = col(row, "Gateway_Jitter_ms").toDoubleOrNull() ?: 0.0,
-                    packetLossPct = col(row, "Packet_Loss_pct").toDoubleOrNull() ?: 0.0,
-                    probeMethod = col(row, "Probe_Method", "ICMP"),
-                    iperfDlMbps = col(row, "iperf_DL_Mbps").toDoubleOrNull() ?: 0.0,
-                    iperfUlMbps = col(row, "iperf_UL_Mbps").toDoubleOrNull() ?: 0.0
+                samples.add(
+                    MeasurementSample(
+                        sessionId = 0L,
+                        timestamp = tsEpoch,
+                        latitude = col(row, "Latitude").toDoubleOrNull() ?: 0.0,
+                                      longitude = col(row, "Longitude").toDoubleOrNull() ?: 0.0,
+                                      altitude = col(row, "Altitude_m").toDoubleOrNull() ?: 0.0,
+                                      speedKmh = col(row, "Speed_kmh").toFloatOrNull() ?: 0f,
+                                      accuracyMeters = col(row, "Accuracy_m").toFloatOrNull() ?: 0f,
+                                      bearingDegrees = col(row, "Bearing_deg").toFloatOrNull() ?: 0f,
+                                      networkType = col(row, "Network_Type", "UNKNOWN"),
+                                      operatorName = col(row, "Operator"),
+                                      mccMnc = col(row, "MCC_MNC"),
+                                      nrBand = col(row, "NR_Band"),
+                                      nrArfcn = col(row, "NR_ARFCN").toIntOrNull() ?: 0,
+                                      nrPci = col(row, "NR_PCI").toIntOrNull() ?: -1,
+                                      nrNci = col(row, "NR_NCI").toLongOrNull() ?: -1L,
+                                      nrSsRsrp = col(row, "SS_RSRP_dBm").toIntOrNull() ?: -140,
+                                      nrSsRsrq = col(row, "SS_RSRQ_dB").toIntOrNull() ?: -40,
+                                      nrSsSinr = col(row, "SS_SINR_dB").toIntOrNull() ?: -23,
+                                      lteBand = col(row, "LTE_Band"),
+                                      ltePci = col(row, "LTE_PCI").toIntOrNull() ?: -1,
+                                      lteEarfcn = col(row, "LTE_EARFCN").toIntOrNull() ?: 0,
+                                      lteRsrp = col(row, "LTE_RSRP_dBm").toIntOrNull() ?: -140,
+                                      lteRsrq = col(row, "LTE_RSRQ_dB").toIntOrNull() ?: -40,
+                                      lteSinr = col(row, "LTE_SINR_dB").toIntOrNull() ?: -23,
+                                      gatewayIp = col(row, "Gateway_IP"),
+                                      gatewayLatencyMs = col(row, "Gateway_Latency_ms").toDoubleOrNull() ?: 0.0,
+                                      gatewayJitterMs = col(row, "Gateway_Jitter_ms").toDoubleOrNull() ?: 0.0,
+                                      packetLossPct = col(row, "Packet_Loss_pct").toDoubleOrNull() ?: 0.0,
+                                      probeMethod = col(row, "Probe_Method", "ICMP"),
+                                      iperfDlMbps = col(row, "iperf_DL_Mbps").toDoubleOrNull() ?: 0.0,
+                                      iperfUlMbps = col(row, "iperf_UL_Mbps").toDoubleOrNull() ?: 0.0
+                    )
                 )
-            )
         }
 
         if (samples.isEmpty()) {
@@ -236,10 +242,11 @@ class ImportManager(private val context: Context) {
 
         val startTime = samples.minOf { it.timestamp }
         val endTime = samples.maxOf { it.timestamp }
-        return ParsedQosImport(fallbackName, startTime, endTime, dominantNetworkFrom(samples), samples)
+        return ParsedQosImport(parsedSessionName, startTime, endTime, dominantNetworkFrom(samples), samples)
     }
 
     private fun parseQoeJson(root: JSONObject): QoeResult {
+        val loc = root.optJSONObject("location") ?: JSONObject()
         val v = root.optJSONObject("video_params") ?: JSONObject()
         val sp = root.optJSONObject("streaming_params") ?: JSONObject()
         val mos = root.optJSONObject("mos_assessment") ?: JSONObject()
@@ -250,39 +257,41 @@ class ImportManager(private val context: Context) {
 
         return QoeResult(
             timestamp = root.optLong("timestamp_epoch", System.currentTimeMillis()),
-            videoId = v.optString("video_id", "imported"),
-            videoName = v.optString("name", "Imported Video"),
-            videoResolution = v.optString("resolution", ""),
-            videoFps = v.optDouble("fps", 30.0),
-            videoCodec = v.optString("codec", ""),
-            sourceBitrateKbps = v.optInt("source_bitrate_kbps", 0),
-            durationSec = v.optDouble("duration_sec", 0.0),
-            streamMode = sp.optString("stream_mode", "ABR"),
-            playbackMode = sp.optString("playback_mode", "SEQUENTIAL"),
-            startupDelayMs = sum.optLong("startup_delay_ms", 0L),
-            stallCount = sum.optInt("stall_count", 0),
-            totalStallMs = sum.optLong("total_stall_ms", 0L),
-            droppedFrames = sum.optInt("dropped_frames", 0),
-            totalFrames = sum.optInt("total_frames", 0),
-            avgBitrateKbps = sum.optInt("avg_bitrate_kbps", 0),
-            subjectiveMos = mos.optInt("subjective_mos", 3),
-            estimatedMos = mos.optDouble("estimated_mos", 3.0),
-            codingImpairment = imp.optDouble("coding", 0.0),
-            initImpairment = imp.optDouble("init_delay", 0.0),
-            stallImpairment = imp.optDouble("stalls", 0.0),
-            dropImpairment = imp.optDouble("frame_drops", 0.0),
-            networkType = rf.optString("network_type", "UNKNOWN"),
-            nrRsrp = rf.optInt("nr_ss_rsrp_dbm", -140),
-            nrSinr = rf.optInt("nr_ss_sinr_db", -23),
-            nrBand = rf.optString("nr_band", ""),
-            timelineJson = tel.toString(),
-            notes = mos.optString("notes", "")
+                         latitude = loc.optDouble("latitude", root.optDouble("latitude", 0.0)),
+                         longitude = loc.optDouble("longitude", root.optDouble("longitude", 0.0)),
+                         videoId = v.optString("video_id", "imported"),
+                         videoName = v.optString("name", "Imported Video"),
+                         videoResolution = v.optString("resolution", ""),
+                         videoFps = v.optDouble("fps", 30.0),
+                         videoCodec = v.optString("codec", ""),
+                         sourceBitrateKbps = v.optInt("source_bitrate_kbps", 0),
+                         durationSec = v.optDouble("duration_sec", 0.0),
+                         streamMode = sp.optString("stream_mode", "ABR"),
+                         playbackMode = sp.optString("playback_mode", "SEQUENTIAL"),
+                         startupDelayMs = sum.optLong("startup_delay_ms", 0L),
+                         stallCount = sum.optInt("stall_count", 0),
+                         totalStallMs = sum.optLong("total_stall_ms", 0L),
+                         droppedFrames = sum.optInt("dropped_frames", 0),
+                         totalFrames = sum.optInt("total_frames", 0),
+                         avgBitrateKbps = sum.optInt("avg_bitrate_kbps", 0),
+                         subjectiveMos = mos.optInt("subjective_mos", 3),
+                         estimatedMos = mos.optDouble("estimated_mos", 3.0),
+                         codingImpairment = imp.optDouble("coding", 0.0),
+                         initImpairment = imp.optDouble("init_delay", 0.0),
+                         stallImpairment = imp.optDouble("stalls", 0.0),
+                         dropImpairment = imp.optDouble("frame_drops", 0.0),
+                         networkType = rf.optString("network_type", "UNKNOWN"),
+                         nrRsrp = rf.optInt("nr_ss_rsrp_dbm", -140),
+                         nrSinr = rf.optInt("nr_ss_sinr_db", -23),
+                         nrBand = rf.optString("nr_band", ""),
+                         timelineJson = tel.toString(),
+                         notes = mos.optString("notes", "")
         )
     }
 
     private fun parseQoeCsv(lines: List<String>): List<QoeResult> {
-        val header = parseCsvLine(lines.first())
-        val idx = header.withIndex().associate { it.value.trim() to it.index }
+        val header = parseCsvLine(lines.first()).map { it.trim().removePrefix("\uFEFF") }
+        val idx = header.withIndex().associate { it.value to it.index }
         fun col(row: List<String>, name: String, default: String = ""): String {
             val i = idx[name] ?: return default
             return row.getOrNull(i)?.trim() ?: default
@@ -292,37 +301,39 @@ class ImportManager(private val context: Context) {
         for (i in 1 until lines.size) {
             val row = parseCsvLine(lines[i])
             if (row.size < 5) continue
-            list.add(
-                QoeResult(
-                    timestamp = col(row, "Timestamp_Epoch").toLongOrNull() ?: System.currentTimeMillis(),
-                    videoId = col(row, "Video_ID", "imported"),
-                    videoName = col(row, "Video_Name", "Imported Video"),
-                    videoResolution = col(row, "Resolution"),
-                    videoFps = col(row, "FPS").toDoubleOrNull() ?: 30.0,
-                    videoCodec = col(row, "Codec"),
-                    sourceBitrateKbps = col(row, "Source_Bitrate_kbps").toIntOrNull() ?: 0,
-                    durationSec = col(row, "Duration_s").toDoubleOrNull() ?: 0.0,
-                    streamMode = col(row, "Stream_Mode", "ABR"),
-                    playbackMode = col(row, "Playback_Mode", "SEQUENTIAL"),
-                    startupDelayMs = col(row, "Startup_Delay_ms").toLongOrNull() ?: 0L,
-                    stallCount = col(row, "Stall_Count").toIntOrNull() ?: 0,
-                    totalStallMs = col(row, "Total_Stall_ms").toLongOrNull() ?: 0L,
-                    droppedFrames = col(row, "Dropped_Frames").toIntOrNull() ?: 0,
-                    totalFrames = col(row, "Total_Frames").toIntOrNull() ?: 0,
-                    avgBitrateKbps = col(row, "Avg_Bitrate_kbps").toIntOrNull() ?: 0,
-                    subjectiveMos = col(row, "Subjective_MOS").toIntOrNull() ?: 3,
-                    estimatedMos = col(row, "Estimated_MOS").toDoubleOrNull() ?: 3.0,
-                    codingImpairment = col(row, "I_Coding").toDoubleOrNull() ?: 0.0,
-                    initImpairment = col(row, "I_Init").toDoubleOrNull() ?: 0.0,
-                    stallImpairment = col(row, "I_Stall").toDoubleOrNull() ?: 0.0,
-                    dropImpairment = col(row, "I_Drop").toDoubleOrNull() ?: 0.0,
-                    networkType = col(row, "Network_Type", "UNKNOWN"),
-                    nrRsrp = col(row, "NR_SS_RSRP_dBm").toIntOrNull() ?: -140,
-                    nrSinr = col(row, "NR_SS_SINR_dB").toIntOrNull() ?: -23,
-                    nrBand = col(row, "NR_Band"),
-                    notes = col(row, "Notes")
+                list.add(
+                    QoeResult(
+                        timestamp = col(row, "Timestamp_Epoch").toLongOrNull() ?: System.currentTimeMillis(),
+                              latitude = col(row, "Latitude").toDoubleOrNull() ?: 0.0,
+                              longitude = col(row, "Longitude").toDoubleOrNull() ?: 0.0,
+                              videoId = col(row, "Video_ID", "imported"),
+                              videoName = col(row, "Video_Name", "Imported Video"),
+                              videoResolution = col(row, "Resolution"),
+                              videoFps = col(row, "FPS").toDoubleOrNull() ?: 30.0,
+                              videoCodec = col(row, "Codec"),
+                              sourceBitrateKbps = col(row, "Source_Bitrate_kbps").toIntOrNull() ?: 0,
+                              durationSec = col(row, "Duration_s").toDoubleOrNull() ?: 0.0,
+                              streamMode = col(row, "Stream_Mode", "ABR"),
+                              playbackMode = col(row, "Playback_Mode", "SEQUENTIAL"),
+                              startupDelayMs = col(row, "Startup_Delay_ms").toLongOrNull() ?: 0L,
+                              stallCount = col(row, "Stall_Count").toIntOrNull() ?: 0,
+                              totalStallMs = col(row, "Total_Stall_ms").toLongOrNull() ?: 0L,
+                              droppedFrames = col(row, "Dropped_Frames").toIntOrNull() ?: 0,
+                              totalFrames = col(row, "Total_Frames").toIntOrNull() ?: 0,
+                              avgBitrateKbps = col(row, "Avg_Bitrate_kbps").toIntOrNull() ?: 0,
+                              subjectiveMos = col(row, "Subjective_MOS").toIntOrNull() ?: 3,
+                              estimatedMos = col(row, "Estimated_MOS").toDoubleOrNull() ?: 3.0,
+                              codingImpairment = col(row, "I_Coding").toDoubleOrNull() ?: 0.0,
+                              initImpairment = col(row, "I_Init").toDoubleOrNull() ?: 0.0,
+                              stallImpairment = col(row, "I_Stall").toDoubleOrNull() ?: 0.0,
+                              dropImpairment = col(row, "I_Drop").toDoubleOrNull() ?: 0.0,
+                              networkType = col(row, "Network_Type", "UNKNOWN"),
+                              nrRsrp = col(row, "NR_SS_RSRP_dBm").toIntOrNull() ?: -140,
+                              nrSinr = col(row, "NR_SS_SINR_dB").toIntOrNull() ?: -23,
+                              nrBand = col(row, "NR_Band"),
+                              notes = col(row, "Notes")
+                    )
                 )
-            )
         }
         return list
     }
@@ -363,11 +374,11 @@ class ImportManager(private val context: Context) {
 
     private fun parseUtcTimestamp(utcStr: String): Long {
         if (utcStr.isBlank()) return System.currentTimeMillis()
-        return try {
-            utcFormat.parse(utcStr)?.time ?: System.currentTimeMillis()
-        } catch (_: Exception) {
-            System.currentTimeMillis()
-        }
+            return try {
+                utcFormat.parse(utcStr)?.time ?: System.currentTimeMillis()
+            } catch (_: Exception) {
+                System.currentTimeMillis()
+            }
     }
 
     private fun dominantNetworkFrom(samples: List<MeasurementSample>): String {
@@ -388,7 +399,8 @@ class ImportManager(private val context: Context) {
     }
 
     private fun stripExt(name: String): String {
-        val dot = name.lastIndexOf('.')
-        return if (dot > 0) name.substring(0, dot) else name
+        val clean = name.removeSuffix(".csv.txt")
+        val dot = clean.lastIndexOf('.')
+        return if (dot > 0) clean.substring(0, dot) else clean
     }
 }

@@ -78,10 +78,11 @@
       padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 13px;
     }
     .map-controls label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); user-select: none; }
-    #map { height: 500px; width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; }
+    #map { height: 520px; width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; }
     .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%); }
     .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 10px; align-items: center; }
     .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+    .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1.5px solid #fff; margin-right: 5px; }
 
     .ho-badge {
       background: #f59e0b; color: #0b101b; border: 2px solid #0b101b;
@@ -97,6 +98,12 @@
       background: #38bdf8; color: #06121e; border: 2px solid #ffffff;
       border-radius: 6px; font-size: 10px; font-weight: 800; text-align: center;
       line-height: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.65);
+    }
+    .qoe-badge {
+      color: #06121e; border: 2px solid #ffffff;
+      border-radius: 6px; font-size: 10px; font-weight: 800; text-align: center;
+      line-height: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.75);
+      white-space: nowrap;
     }
 
     .compare-bar {
@@ -169,8 +176,8 @@
       <p>Centralny system akwizycji i analizy pomiarów sieci prywatnej 5G (Android Sync + CSV Nodes)</p>
     </div>
     <div class="toolbar">
-      <select id="device-filter" title="Filtruj węzeł pomiarowy">
-        <option value="ALL">Wszystkie węzły / urządzenia</option>
+      <select id="device-filter" title="Filtruj użytkownika / węzeł pomiarowy">
+        <option value="ALL">Wszyscy użytkownicy / węzły</option>
       </select>
       <select id="session-filter" title="Filtruj sesję pomiarową">
         <option value="ALL">Wszystkie sesje</option>
@@ -208,7 +215,7 @@
     <!-- Navigation Tabs -->
     <div class="nav-tabs">
       <button class="tab active" data-view="analytics">Wykresy i Analiza Statystyczna</button>
-      <button class="tab" data-view="map">Mapa Pokrycia GPS (5G)</button>
+      <button class="tab" data-view="map">Mapa Pokrycia GPS (QoS & QoE)</button>
       <button class="tab" data-view="compare">Porównanie Sesji (A vs B)</button>
       <button class="tab" data-view="nodes">Węzły i Stacje gNodeB</button>
       <button class="tab" data-view="history">Surowe Pomiary (QoS & QoE)</button>
@@ -255,12 +262,26 @@
     <!-- VIEW 2: GPS MAP -->
     <section id="view-map" class="card hidden">
       <h2>
-        <span>Mapa Drive-Testów 5G (Współrzędne GPS i parametry sieci)</span>
+        <span>Mapa Pokrycia GPS — Pomiary QoS i QoE Użytkownika</span>
         <button id="open-gnb-modal">+ Dodaj stację gNodeB</button>
       </h2>
       <div class="map-controls">
         <div>
-          <label for="map-metric" style="color:var(--muted); margin-right:6px;">Koloruj punkty wg:</label>
+          <label for="map-device-filter" style="color:var(--muted); margin-right:6px;">Użytkownik / Węzeł:</label>
+          <select id="map-device-filter">
+            <option value="ALL">Wszyscy użytkownicy / węzły</option>
+          </select>
+        </div>
+        <div>
+          <label for="map-layer-type" style="color:var(--muted); margin-right:6px;">Warstwa danych:</label>
+          <select id="map-layer-type">
+            <option value="both">QoS + QoE (Razem)</option>
+            <option value="qos">Tylko QoS (Radio / Sieć)</option>
+            <option value="qoe">Tylko QoE (Jakość wideo MOS)</option>
+          </select>
+        </div>
+        <div>
+          <label for="map-metric" style="color:var(--muted); margin-right:6px;">Koloruj QoS wg:</label>
           <select id="map-metric">
             <option value="rsrp">RSRP (dBm)</option>
             <option value="sinr">SINR (dB)</option>
@@ -269,9 +290,9 @@
             <option value="pci">Komórka NR PCI</option>
           </select>
         </div>
-        <label class="chk"><input type="checkbox" id="map-show-route" checked> Rysuj ścieżkę trasy</label>
-        <label class="chk"><input type="checkbox" id="map-show-ho" checked> Zdarzenia Handover / Utrata zasięgu</label>
-        <label class="chk"><input type="checkbox" id="map-show-gnb" checked> Stacje bazowe gNodeB</label>
+        <label class="chk"><input type="checkbox" id="map-show-route" checked> Ścieżka trasy</label>
+        <label class="chk"><input type="checkbox" id="map-show-ho" checked> Handovery / Brak zasięgu</label>
+        <label class="chk"><input type="checkbox" id="map-show-gnb" checked> Stacje gNodeB</label>
         <button id="map-pick-coord" type="button" style="margin-left:auto;">Wskaż gNodeB na mapie: OFF</button>
       </div>
       <div id="map"></div>
@@ -299,13 +320,13 @@
     <!-- VIEW 4: NODES & gNodeB -->
     <section id="view-nodes" class="hidden">
       <div class="card">
-        <h2>Zarejestrowane węzły pomiarowe i metadane sprzętu</h2>
+        <h2>Zarejestrowani użytkownicy / węzły pomiarowe i metadane sprzętu</h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Device ID</th>
-                <th>Nazwa węzła / Lokalizacja</th>
+                <th>Użytkownik / Lokalizacja</th>
                 <th>Model urządzenia</th>
                 <th>System / Modem 5G</th>
                 <th>Źródło</th>
@@ -367,12 +388,12 @@
             <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" required>
           </div>
           <div>
-            <label>ID urządzenia (opcjonalnie)</label>
-            <input type="text" name="device_id" placeholder="np. phone-pg-01">
+            <label>ID użytkownika / urządzenia</label>
+            <input type="text" name="device_id" placeholder="np. jan-kowalski-s23">
           </div>
           <div>
-            <label>Lokalizacja / Nazwa węzła</label>
-            <input type="text" name="node_name" placeholder="np. PG WETI-A 2. piętro">
+            <label>Nazwa użytkownika / Lokalizacja</label>
+            <input type="text" name="node_name" placeholder="np. Jan Kowalski (WETI-A)">
           </div>
           <div>
             <label>Model telefonu</label>
@@ -506,14 +527,20 @@
 
     function syncFilters() {
       const devSelect = $("device-filter");
+      const mapDevSelect = $("map-device-filter");
       const curDev = devSelect.value;
-      const devOpts = ['<option value="ALL">Wszystkie węzły / urządzenia (' + rawData.devices.length + ')</option>'];
+      const devOpts = ['<option value="ALL">Wszyscy użytkownicy / węzły (' + rawData.devices.length + ')</option>'];
       rawData.devices.forEach((d) => {
         const label = d.node_name ? `${d.node_name} (${d.device_id})` : (d.device_model ? `${d.device_model} (${d.device_id})` : d.device_id);
         devOpts.push(`<option value="${d.device_id}">${label}</option>`);
       });
-      devSelect.innerHTML = devOpts.join("");
-      if ([...devSelect.options].some((o) => o.value === curDev)) devSelect.value = curDev;
+      const optsHtml = devOpts.join("");
+      devSelect.innerHTML = optsHtml;
+      mapDevSelect.innerHTML = optsHtml;
+      if ([...devSelect.options].some((o) => o.value === curDev)) {
+        devSelect.value = curDev;
+        mapDevSelect.value = curDev;
+      }
 
       const activeDev = devSelect.value;
       const sessSelect = $("session-filter");
@@ -630,7 +657,6 @@
         options: commonOpts
       });
 
-      // PCI & Handover Step Timeline
       destroyChart("pci");
       charts.pci = new Chart($("chart-pci"), {
         type: "line",
@@ -661,7 +687,6 @@
         }
       });
 
-      // Scatter Plot: QoS -> QoE (SINR / RSRP vs Downlink & MOS)
       const xMode = $("scatter-x-axis").value || "sinr";
       const dlScatter = [];
       samples.forEach((s, i) => {
@@ -735,7 +760,6 @@
         }
       });
 
-      // CDF Chart (Latency & Downlink)
       const cdf = analyticsData.cdf || { latency: [], dl: [] };
       destroyChart("cdf");
       charts.cdf = new Chart($("chart-cdf"), {
@@ -861,51 +885,73 @@
       return "#38bdf8";
     }
 
-    function updateMapLegend(metric, pciColorMap, count, hoCount) {
-      let items = [];
-      if (metric === "rsrp") {
-        items = [
-          ['#22c55e', 'Excellent (≥ -80 dBm)'],
-          ['#84cc16', 'Good (-80 do -90 dBm)'],
-          ['#f59e0b', 'Fair (-90 do -100 dBm)'],
-          ['#ef4444', 'Poor (< -100 dBm)'],
-          ['#64748b', 'Brak zasięgu']
-        ];
-      } else if (metric === "sinr") {
-        items = [
-          ['#22c55e', 'Excellent (≥ 20 dB)'],
-          ['#84cc16', 'Good (13 do 20 dB)'],
-          ['#f59e0b', 'Fair (0 do 13 dB)'],
-          ['#ef4444', 'Poor (< 0 dB)'],
-          ['#64748b', 'Brak danych']
-        ];
-      } else if (metric === "dl") {
-        items = [
-          ['#22c55e', '≥ 300 Mbps'],
-          ['#38bdf8', '100–300 Mbps'],
-          ['#f59e0b', '20–100 Mbps'],
-          ['#ef4444', '< 20 Mbps'],
-          ['#64748b', 'Brak testu iPerf']
-        ];
-      } else if (metric === "latency") {
-        items = [
-          ['#22c55e', '≤ 15 ms (URLLC/Gaming)'],
-          ['#84cc16', '15–30 ms'],
-          ['#f59e0b', '30–60 ms'],
-          ['#ef4444', '> 60 ms'],
-          ['#64748b', 'Brak pomiaru ping']
-        ];
-      } else if (metric === "pci") {
-        pciColorMap.forEach((color, pci) => {
-          items.push([color, `NR PCI ${pci}`]);
+    function mosColor(mos) {
+      if (mos >= 4.0) return "#22c55e";
+      if (mos >= 3.5) return "#84cc16";
+      if (mos >= 2.5) return "#f59e0b";
+      if (mos > 0) return "#ef4444";
+      return "#a855f7";
+    }
+
+    function resolveQoeCoords(deviceId, result) {
+      const lat = Number(result.latitude ?? result.lat ?? 0);
+      const lon = Number(result.longitude ?? result.lon ?? result.lng ?? 0);
+      if (Math.abs(lat) > 0.1 || Math.abs(lon) > 0.1) {
+        return { coord: [lat, lon], inferred: false };
+      }
+      // Fallback: dopasuj po znaczniku czasu (+/- 120s) do próbki GPS z sesji QoS tego użytkownika
+      const targetTs = Number(result.timestamp || 0);
+      if (!targetTs) return null;
+      let bestSample = null;
+      let bestDiff = 120_000;
+      rawData.sessions
+        .filter((s) => s.device_id === deviceId)
+        .forEach(({ samples }) => {
+          samples.forEach((s) => {
+            if (s.latitude && s.longitude && (Math.abs(s.latitude) > 0.1 || Math.abs(s.longitude) > 0.1)) {
+              const diff = Math.abs(Number(s.timestamp || 0) - targetTs);
+              if (diff <= bestDiff) {
+                bestDiff = diff;
+                bestSample = s;
+              }
+            }
+          });
         });
-        items.push(['#64748b', 'Brak PCI / Brak zasięgu']);
+      if (bestSample) {
+        return { coord: [Number(bestSample.latitude) + 0.000018, Number(bestSample.longitude) + 0.000018], inferred: true };
+      }
+      return null;
+    }
+
+    function updateMapLegend(layerType, metric, pciColorMap, qosCount, qoeCount, hoCount) {
+      let items = [];
+      if (layerType !== "qoe") {
+        if (metric === "rsrp") {
+          items.push(['dot', '#22c55e', 'QoS Excellent (≥ -80 dBm)'], ['dot', '#84cc16', 'Good (-80..-90)'], ['dot', '#f59e0b', 'Fair (-90..-100)'], ['dot', '#ef4444', 'Poor (< -100)']);
+        } else if (metric === "sinr") {
+          items.push(['dot', '#22c55e', 'SINR ≥ 20 dB'], ['dot', '#84cc16', '13..20 dB'], ['dot', '#f59e0b', '0..13 dB'], ['dot', '#ef4444', '< 0 dB']);
+        } else if (metric === "dl") {
+          items.push(['dot', '#22c55e', 'DL ≥ 300 Mbps'], ['dot', '#38bdf8', '100..300 Mbps'], ['dot', '#f59e0b', '20..100 Mbps'], ['dot', '#ef4444', '< 20 Mbps']);
+        } else if (metric === "latency") {
+          items.push(['dot', '#22c55e', 'Ping ≤ 15 ms'], ['dot', '#84cc16', '15..30 ms'], ['dot', '#f59e0b', '30..60 ms'], ['dot', '#ef4444', '> 60 ms']);
+        } else if (metric === "pci") {
+          pciColorMap.forEach((color, pci) => items.push(['dot', color, `NR PCI ${pci}`]));
+        }
       }
 
-      const legendHtml = items.map(([c, lbl]) => `<span><i class="dot" style="background:${c}"></i>${lbl}</span>`).join("");
+      if (layerType !== "qos") {
+        items.push(
+          ['sq', '#22c55e', 'QoE MOS ≥ 4.0'],
+          ['sq', '#84cc16', 'MOS 3.5–4.0'],
+          ['sq', '#f59e0b', 'MOS 2.5–3.5'],
+          ['sq', '#ef4444', 'MOS < 2.5']
+        );
+      }
+
+      const legendHtml = items.map(([cls, c, lbl]) => `<span><i class="${cls}" style="background:${c}"></i>${lbl}</span>`).join("");
       $("map-legend").innerHTML = `
         ${legendHtml}
-        <span style="margin-left:auto">Punkty GPS: <b>${count}</b> | Handovery: <b>${hoCount}</b></span>
+        <span style="margin-left:auto">QoS: <b>${qosCount}</b> | QoE: <b>${qoeCount}</b> | Handovery: <b>${hoCount}</b></span>
       `;
     }
 
@@ -940,6 +986,8 @@
       }
       leafletLayer.clearLayers();
 
+      const dev = getSelectedDevice();
+      const layerType = $("map-layer-type").value || "both";
       const metric = $("map-metric").value || "rsrp";
       const showRoute = $("map-show-route").checked;
       const showHo = $("map-show-ho").checked;
@@ -959,92 +1007,139 @@
       });
 
       const bounds = [];
-      let count = 0;
+      let qosCount = 0;
+      let qoeCount = 0;
       let hoCount = 0;
 
-      filteredSessions.forEach(({ device_id, session, samples }) => {
-        const routeCoords = [];
-        let prevValidPci = null;
-        let prevHadSignal = null;
+      // 1. Warstwa QoS (Radio / Przepustowość / Opóźnienia)
+      if (layerType === "both" || layerType === "qos") {
+        filteredSessions.forEach(({ device_id, session, samples }) => {
+          const routeCoords = [];
+          let prevValidPci = null;
+          let prevHadSignal = null;
 
-        samples.forEach((s) => {
-          if (s.latitude && s.longitude && Math.abs(s.latitude) > 0.1 && Math.abs(s.longitude) > 0.1) {
-            const coord = [s.latitude, s.longitude];
-            routeCoords.push(coord);
-            bounds.push(coord);
-            count++;
+          samples.forEach((s) => {
+            if (s.latitude && s.longitude && Math.abs(s.latitude) > 0.1 && Math.abs(s.longitude) > 0.1) {
+              const coord = [s.latitude, s.longitude];
+              routeCoords.push(coord);
+              bounds.push(coord);
+              qosCount++;
 
-            const rawRsrp = s.displayRsrp ?? s.nrSsRsrp ?? s.lteRsrp ?? null;
-            const validRsrp = (typeof rawRsrp === "number" && rawRsrp > -139 && rawRsrp < -20) ? rawRsrp : null;
-            const rawSinr = s.displaySinr ?? s.nrSsSinr ?? s.lteSinr ?? null;
-            const validSinr = (typeof rawSinr === "number" && rawSinr > -22.5 && rawSinr < 60) ? rawSinr : "—";
-            const curPci = String(s.pci ?? "").trim();
+              const rawRsrp = s.displayRsrp ?? s.nrSsRsrp ?? s.lteRsrp ?? null;
+              const validRsrp = (typeof rawRsrp === "number" && rawRsrp > -139 && rawRsrp < -20) ? rawRsrp : null;
+              const rawSinr = s.displaySinr ?? s.nrSsSinr ?? s.lteSinr ?? null;
+              const validSinr = (typeof rawSinr === "number" && rawSinr > -22.5 && rawSinr < 60) ? rawSinr : "—";
+              const curPci = String(s.pci ?? "").trim();
 
-            const marker = L.circleMarker(coord, {
-              radius: 6.5,
-              fillColor: metricColor(metric, s, pciColorMap),
-              color: "#0b101b",
-              weight: 1.5,
-              fillOpacity: 0.92
-            });
-            marker.bindPopup(`
-              <b>${session.name || "Sesja 5G"}</b><br>
-              Urządzenie: ${device_id}<br>
-              Sieć: ${s.networkType || "5G"}${curPci ? ` (PCI: <b>${curPci}</b>)` : ""}<br>
-              RSRP: <b>${validRsrp !== null ? validRsrp + " dBm" : "Brak zasięgu"}</b> | SINR: <b>${validSinr !== "—" ? validSinr + " dB" : "—"}</b><br>
-              DL: ${s.iperfDlMbps || 0} Mbps | UL: ${s.iperfUlMbps || 0} Mbps | Ping: ${s.gatewayLatencyMs || 0} ms<br>
-              Czas: ${fmtDate(s.timestamp)}
-            `);
-            marker.addTo(leafletLayer);
+              const marker = L.circleMarker(coord, {
+                radius: 6.5,
+                fillColor: metricColor(metric, s, pciColorMap),
+                color: "#0b101b",
+                weight: 1.5,
+                fillOpacity: 0.92
+              });
+              marker.bindPopup(`
+                <b>[QoS] ${session.name || "Sesja 5G"}</b><br>
+                Użytkownik: <b>${device_id}</b><br>
+                Sieć: ${s.networkType || "5G"}${curPci ? ` (PCI: <b>${curPci}</b>)` : ""}<br>
+                RSRP: <b>${validRsrp !== null ? validRsrp + " dBm" : "Brak zasięgu"}</b> | SINR: <b>${validSinr !== "—" ? validSinr + " dB" : "—"}</b><br>
+                DL: ${s.iperfDlMbps || 0} Mbps | UL: ${s.iperfUlMbps || 0} Mbps | Ping: ${s.gatewayLatencyMs || 0} ms<br>
+                Czas: ${fmtDate(s.timestamp)}
+              `);
+              marker.addTo(leafletLayer);
 
-            // Detect Handover or Signal Loss
-            const hasSignal = validRsrp !== null;
-            if (hasSignal && curPci) {
-              if (prevValidPci !== null && prevValidPci !== curPci) {
-                hoCount++;
+              const hasSignal = validRsrp !== null;
+              if (hasSignal && curPci) {
+                if (prevValidPci !== null && prevValidPci !== curPci) {
+                  hoCount++;
+                  if (showHo) {
+                    const hoMarker = L.marker(coord, {
+                      icon: L.divIcon({
+                        className: "ho-badge",
+                        html: "HO",
+                        iconSize: [24, 20],
+                        iconAnchor: [12, 10]
+                      })
+                    });
+                    hoMarker.bindPopup(`<b>Handover 5G</b><br>Użytkownik: ${device_id}<br>Zmiana komórki: PCI <b>${prevValidPci} → ${curPci}</b><br>Czas: ${fmtDate(s.timestamp)}`);
+                    hoMarker.addTo(leafletLayer);
+                  }
+                }
+                prevValidPci = curPci;
+              } else if (!hasSignal && prevHadSignal === true) {
                 if (showHo) {
-                  const hoMarker = L.marker(coord, {
+                  const lossMarker = L.marker(coord, {
                     icon: L.divIcon({
-                      className: "ho-badge",
-                      html: "HO",
-                      iconSize: [24, 20],
-                      iconAnchor: [12, 10]
+                      className: "loss-badge",
+                      html: "!",
+                      iconSize: [20, 20],
+                      iconAnchor: [10, 10]
                     })
                   });
-                  hoMarker.bindPopup(`<b>Handover 5G</b><br>Zmiana komórki: PCI <b>${prevValidPci} → ${curPci}</b><br>Czas: ${fmtDate(s.timestamp)}`);
-                  hoMarker.addTo(leafletLayer);
+                  lossMarker.bindPopup(`<b>Utrata zasięgu (No Carrier)</b><br>Użytkownik: ${device_id}<br>Ostatnie PCI: ${prevValidPci || "—"}<br>Czas: ${fmtDate(s.timestamp)}`);
+                  lossMarker.addTo(leafletLayer);
                 }
               }
-              prevValidPci = curPci;
-            } else if (!hasSignal && prevHadSignal === true) {
-              if (showHo) {
-                const lossMarker = L.marker(coord, {
-                  icon: L.divIcon({
-                    className: "loss-badge",
-                    html: "!",
-                    iconSize: [20, 20],
-                    iconAnchor: [10, 10]
-                  })
-                });
-                lossMarker.bindPopup(`<b>Utrata zasięgu (No Carrier)</b><br>Ostatnie PCI: ${prevValidPci || "—"}<br>Czas: ${fmtDate(s.timestamp)}`);
-                lossMarker.addTo(leafletLayer);
-              }
+              prevHadSignal = hasSignal;
             }
-            prevHadSignal = hasSignal;
+          });
+
+          if (showRoute && routeCoords.length > 1) {
+            L.polyline(routeCoords, {
+              color: "#38bdf8",
+              weight: 2.5,
+              opacity: 0.55,
+              dashArray: "5, 6"
+            }).addTo(leafletLayer);
           }
         });
+      }
 
-        if (showRoute && routeCoords.length > 1) {
-          L.polyline(routeCoords, {
-            color: "#38bdf8",
-            weight: 2.5,
-            opacity: 0.55,
-            dashArray: "5, 6"
-          }).addTo(leafletLayer);
-        }
-      });
+      // 2. Warstwa QoE (Jakość wideo MOS wybranego użytkownika)
+      if (layerType === "both" || layerType === "qoe") {
+        rawData.qoe_results
+          .filter((q) => dev === "ALL" || q.device_id === dev)
+          .forEach(({ device_id, result }) => {
+            const loc = resolveQoeCoords(device_id, result);
+            if (!loc) return;
+            bounds.push(loc.coord);
+            qoeCount++;
 
-      // Render gNodeB Base Stations
+            const mos = Number(result.estimatedMos || result.subjectiveMos || 0);
+            const bg = mosColor(mos);
+            const label = mos > 0 ? `▶ ${mos.toFixed(1)}` : "QoE";
+
+            const qoeMarker = L.marker(loc.coord, {
+              icon: L.divIcon({
+                className: "qoe-badge",
+                html: `<div style="background:${bg}; border-radius:4px; padding:0 4px;">${label}</div>`,
+                iconSize: [44, 22],
+                iconAnchor: [22, 11]
+              }),
+              zIndexOffset: 500
+            });
+
+            const radioLine = (result.rsrpDbm || result.sinrDb)
+              ? `Radio: RSRP <b>${result.rsrpDbm ?? "—"} dBm</b> | SINR <b>${result.sinrDb ?? "—"} dB</b><br>`
+              : "";
+            const gpsNote = loc.inferred ? `<span style="color:#94a3b8;font-size:11px;">(Pozycja dopasowana z sesji QoS)</span><br>` : "";
+
+            qoeMarker.bindPopup(`
+              <b>[QoE Wideo] ${result.videoName || "Test QoE"}</b><br>
+              Użytkownik: <b>${device_id}</b><br>
+              Sieć: ${result.networkType || "5G"} | Rozdzielczość: <b>${result.videoResolution || "—"}</b><br>
+              MOS Est.: <b>${mos > 0 ? mos.toFixed(2) : "—"} / 5.0</b> (Subiektywny: ${result.subjectiveMos ?? "—"})<br>
+              Startup: ${result.startupDelayMs ?? "—"} ms | Zacięcia (stalls): <b>${result.stallCount ?? 0}</b><br>
+              Bitrate: ${result.avgBitrateKbps ? (result.avgBitrateKbps / 1000).toFixed(1) + " Mbps" : "—"}<br>
+              ${radioLine}
+              ${gpsNote}
+              Czas: ${fmtDate(result.timestamp)}
+            `);
+            qoeMarker.addTo(leafletLayer);
+          });
+      }
+
+      // 3. Stacje bazowe gNodeB
       if (showGnb && Array.isArray(rawData.stations)) {
         rawData.stations.forEach((st) => {
           const pos = [st.latitude, st.longitude];
@@ -1079,7 +1174,7 @@
         });
       }
 
-      updateMapLegend(metric, pciColorMap, count, hoCount);
+      updateMapLegend(layerType, metric, pciColorMap, qosCount, qoeCount, hoCount);
       if (bounds.length > 0) {
         leafletMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 18 });
       }
@@ -1228,7 +1323,7 @@
 
     async function editNode(deviceId) {
       const d = rawData.devices.find((x) => x.device_id === deviceId) || {};
-      const node_name = prompt("Nazwa węzła / lokalizacja na kampusie (np. PG-WETI-A Piętro 2):", d.node_name || "");
+      const node_name = prompt("Nazwa użytkownika / lokalizacja (np. Jan Kowalski - PG WETI-A):", d.node_name || "");
       if (node_name === null) return;
       const device_model = prompt("Model telefonu (np. Samsung Galaxy S23):", d.device_model || "");
       if (device_model === null) return;
@@ -1285,21 +1380,25 @@
 
       $("qoe-results-wrap").innerHTML = `
         <table>
-          <thead><tr><th>Wideo</th><th>Urządzenie</th><th>Sieć</th><th>Rozdzielczość</th><th>MOS Sub. / Est.</th><th>Startup</th><th>Stalls</th><th>Bitrate</th><th>Czas</th></tr></thead>
+          <thead><tr><th>Wideo</th><th>Urządzenie</th><th>Sieć</th><th>Rozdzielczość</th><th>MOS Sub. / Est.</th><th>Startup</th><th>Stalls</th><th>Bitrate</th><th>GPS</th><th>Czas</th></tr></thead>
           <tbody>
-            ${qoes.map(({ device_id, result }) => `
-              <tr>
-                <td><strong>${result.videoName || "—"}</strong></td>
-                <td>${device_id}</td>
-                <td><span class="pill">${result.networkType || "—"}</span></td>
-                <td>${result.videoResolution || "—"}</td>
-                <td>${result.subjectiveMos || "—"} / <b>${Number(result.estimatedMos || 0).toFixed(2)}</b></td>
-                <td>${result.startupDelayMs ?? "—"} ms</td>
-                <td>${result.stallCount ?? 0}</td>
-                <td>${result.avgBitrateKbps ? (result.avgBitrateKbps / 1000).toFixed(1) + " Mbps" : "—"}</td>
-                <td>${fmtDate(result.timestamp)}</td>
-              </tr>
-            `).join("") || '<tr><td colspan="9">Brak testów QoE.</td></tr>'}
+            ${qoes.map(({ device_id, result }) => {
+              const hasGps = Math.abs(Number(result.latitude || 0)) > 0.1 || Math.abs(Number(result.longitude || 0)) > 0.1;
+              return `
+                <tr>
+                  <td><strong>${result.videoName || "—"}</strong></td>
+                  <td>${device_id}</td>
+                  <td><span class="pill">${result.networkType || "—"}</span></td>
+                  <td>${result.videoResolution || "—"}</td>
+                  <td>${result.subjectiveMos || "—"} / <b>${Number(result.estimatedMos || 0).toFixed(2)}</b></td>
+                  <td>${result.startupDelayMs ?? "—"} ms</td>
+                  <td>${result.stallCount ?? 0}</td>
+                  <td>${result.avgBitrateKbps ? (result.avgBitrateKbps / 1000).toFixed(1) + " Mbps" : "—"}</td>
+                  <td>${hasGps ? `${Number(result.latitude).toFixed(5)}, ${Number(result.longitude).toFixed(5)}` : "Auto / Brak"}</td>
+                  <td>${fmtDate(result.timestamp)}</td>
+                </tr>
+              `;
+            }).join("") || '<tr><td colspan="10">Brak testów QoE.</td></tr>'}
           </tbody>
         </table>
       `;
@@ -1318,14 +1417,20 @@
       });
     });
 
-    $("device-filter").addEventListener("change", () => {
+    $("device-filter").addEventListener("change", (e) => {
+      $("map-device-filter").value = e.target.value;
+      $("session-filter").value = "ALL";
+      refreshAll();
+    });
+    $("map-device-filter").addEventListener("change", (e) => {
+      $("device-filter").value = e.target.value;
       $("session-filter").value = "ALL";
       refreshAll();
     });
     $("session-filter").addEventListener("change", refreshAll);
     $("scatter-x-axis").addEventListener("change", renderCharts);
 
-    ["map-metric", "map-show-route", "map-show-ho", "map-show-gnb"].forEach((id) => {
+    ["map-layer-type", "map-metric", "map-show-route", "map-show-ho", "map-show-gnb"].forEach((id) => {
       $(id).addEventListener("change", renderMap);
     });
 
@@ -1345,7 +1450,8 @@
       window.location.href = `/api/export/csv?kind=qos&device_id=${dev}&session_id=${sess}`;
     });
     $("export-qoe").addEventListener("click", () => {
-      window.location.href = "/api/export/csv?kind=qoe";
+      const dev = encodeURIComponent(getSelectedDevice());
+      window.location.href = `/api/export/csv?kind=qoe&device_id=${dev}`;
     });
     $("export-geojson").addEventListener("click", () => {
       const dev = encodeURIComponent(getSelectedDevice());
@@ -1353,9 +1459,9 @@
       window.location.href = `/api/export/geojson?device_id=${dev}&session_id=${sess}`;
     });
     $("print-report").addEventListener("click", () => {
-      const devLabel = $("device-filter").selectedOptions[0]?.textContent || "Wszystkie";
+      const devLabel = $("device-filter").selectedOptions[0]?.textContent || "Wszyscy";
       const sessLabel = $("session-filter").selectedOptions[0]?.textContent || "Wszystkie";
-      $("print-meta").textContent = `Wygenerowano: ${new Date().toLocaleString("pl-PL")} | Węzeł: ${devLabel} | Sesja: ${sessLabel}`;
+      $("print-meta").textContent = `Wygenerowano: ${new Date().toLocaleString("pl-PL")} | Użytkownik/Węzeł: ${devLabel} | Sesja: ${sessLabel}`;
       window.print();
     });
 
