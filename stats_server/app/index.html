@@ -1,146 +1,1426 @@
 <!doctype html>
-<html lang="en">
+<html lang="pl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>UiAM P5G Statistics</title>
+  <title>UiAM P5G — Distributed QoS & QoE Analytics Hub</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <style>
-    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #10151f; color: #eef2f8; }
+    :root {
+      color-scheme: dark;
+      --bg: #0b101b;
+      --panel: #141c2b;
+      --panel-2: #1b2538;
+      --border: #28354d;
+      --text: #eef3fb;
+      --muted: #98a6be;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; }
-    header { padding: 24px max(20px, calc((100% - 1120px) / 2)); background: #171f2d; border-bottom: 1px solid #293447; }
-    h1 { margin: 0; font-size: 24px; }
-    header p { margin: 6px 0 0; color: #a9b5c7; }
-    main { max-width: 1120px; margin: 24px auto; padding: 0 20px 40px; }
-    .card { background: #171f2d; border: 1px solid #293447; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
-    button { border: 0; border-radius: 8px; padding: 11px 16px; color: #07121e; background: #43b7e8; font-weight: 700; cursor: pointer; }
-    button.tab { margin-right: 8px; color: #dce5f1; background: #263247; }
-    button.tab.active { color: #07121e; background: #43b7e8; }
-    .error { color: #ff8c8c; margin-top: 10px; }
-    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; }
-    .metric { padding: 15px; background: #202b3c; border-radius: 10px; }
-    .metric span { display: block; color: #a9b5c7; font-size: 13px; }
-    .metric strong { display: block; margin-top: 7px; font-size: 22px; }
-    h2 { font-size: 18px; margin: 0 0 14px; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header {
+      background: linear-gradient(180deg, #162033 0%, #111827 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 18px max(20px, calc((100% - 1340px) / 2));
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .brand h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
+    .badge { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(56,189,248,0.16); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); }
+    .brand p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, input[type="text"], input[type="number"], input[type="file"] {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 11px; font-size: 13px;
+    }
+    button {
+      border: 0; border-radius: 8px; padding: 8px 13px; font-size: 13px; font-weight: 600;
+      cursor: pointer; background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      transition: 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #06121e; border-color: var(--accent); }
+    button.primary:hover { filter: brightness(1.08); }
+    button.danger { color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    button.tab.active { background: var(--accent); color: #06121e; border-color: var(--accent); }
+
+    main { max-width: 1340px; margin: 20px auto; padding: 0 20px 50px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .kpi .lbl { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
+    .kpi .val { font-size: 23px; font-weight: 700; margin: 6px 0 4px; }
+    .kpi .sub { color: var(--muted); font-size: 11px; }
+
+    .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+    .insight { padding: 12px 14px; border-radius: 10px; background: var(--panel-2); border-left: 4px solid var(--accent); }
+    .insight.ok { border-left-color: var(--ok); }
+    .insight.warn { border-left-color: var(--warn); }
+    .insight strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .insight span { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+    .nav-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .charts-grid .full-span { grid-column: 1 / -1; }
+    @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-box { position: relative; height: 285px; width: 100%; }
+    .chart-box.short { height: 210px; }
+
+    .map-controls {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      background: var(--panel-2); border: 1px solid var(--border);
+      padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 13px;
+    }
+    .map-controls label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); user-select: none; }
+    #map { height: 500px; width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; }
+    .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%); }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 10px; align-items: center; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+
+    .ho-badge {
+      background: #f59e0b; color: #0b101b; border: 2px solid #0b101b;
+      border-radius: 4px; font-size: 10px; font-weight: 800; text-align: center;
+      line-height: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+    }
+    .loss-badge {
+      background: #ef4444; color: #fff; border: 2px solid #0b101b;
+      border-radius: 50%; font-size: 10px; font-weight: 800; text-align: center;
+      line-height: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.55);
+    }
+    .gnb-badge {
+      background: #38bdf8; color: #06121e; border: 2px solid #ffffff;
+      border-radius: 6px; font-size: 10px; font-weight: 800; text-align: center;
+      line-height: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.65);
+    }
+
+    .compare-bar {
+      display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end;
+      background: var(--panel-2); padding: 14px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 16px;
+    }
+    @media (max-width: 800px) { .compare-bar { grid-template-columns: 1fr; } }
+    .compare-bar label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .compare-bar select { width: 100%; }
+    .delta-pos { color: #22c55e; font-weight: 600; }
+    .delta-neg { color: #ef4444; font-weight: 600; }
+    .delta-neu { color: var(--muted); }
+
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; min-width: 680px; }
-    th, td { padding: 11px 9px; text-align: left; border-bottom: 1px solid #293447; font-size: 13px; }
-    th { color: #a9b5c7; font-weight: 600; }
-    .muted { color: #a9b5c7; }
-    .hidden { display: none; }
-    @media (max-width: 600px) { header { padding: 20px; } main { margin-top: 16px; padding: 0 12px 30px; } }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    th, td { padding: 10px 9px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { color: var(--muted); font-weight: 600; background: rgba(255,255,255,0.01); }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--panel-2); }
+    .hidden { display: none !important; }
+    .status-bar { font-size: 12px; color: var(--muted); margin-bottom: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+      display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px;
+    }
+    .modal {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 520px; padding: 20px;
+    }
+    .modal h3 { margin: 0 0 12px; font-size: 17px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .form-grid .full { grid-column: 1 / -1; }
+    .form-grid label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .form-grid input, .form-grid select { width: 100%; }
+
+    .print-header { display: none; }
+
+    /* Print / PDF Report Mode */
+    @media print {
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --panel: #ffffff;
+        --panel-2: #f8fafc;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+      }
+      body { background: #fff !important; color: #0f172a !important; }
+      header, .nav-tabs, .status-bar, .modal-backdrop, button, .map-controls { display: none !important; }
+      .print-header {
+        display: block !important; border-bottom: 2px solid #0f172a;
+        padding-bottom: 12px; margin-bottom: 18px;
+      }
+      .print-header h1 { margin: 0 0 4px; font-size: 20px; }
+      .print-header p { margin: 0; font-size: 12px; color: #475569; }
+      main { max-width: 100%; margin: 0; padding: 0; }
+      .card { break-inside: avoid; border: 1px solid #cbd5e1; box-shadow: none; }
+      #view-analytics, #view-history { display: block !important; }
+      #view-analytics { display: grid !important; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .leaflet-tile-pane { filter: none !important; }
+    }
   </style>
 </head>
 <body>
-  <header><h1>UiAM P5G</h1><p>Remote QoS and QoE measurements</p></header>
+  <header>
+    <div class="brand">
+      <h1>UiAM P5G Analytics Hub <span class="badge">Distributed 5G QoS / QoE</span></h1>
+      <p>Centralny system akwizycji i analizy pomiarów sieci prywatnej 5G (Android Sync + CSV Nodes)</p>
+    </div>
+    <div class="toolbar">
+      <select id="device-filter" title="Filtruj węzeł pomiarowy">
+        <option value="ALL">Wszystkie węzły / urządzenia</option>
+      </select>
+      <select id="session-filter" title="Filtruj sesję pomiarową">
+        <option value="ALL">Wszystkie sesje</option>
+      </select>
+      <button class="primary" id="open-import">+ Importuj CSV</button>
+      <button id="export-qos">Eksport QoS (.csv)</button>
+      <button id="export-qoe">Eksport QoE (.csv)</button>
+      <button id="export-geojson">Eksport GeoJSON</button>
+      <button id="print-report">Raport / PDF</button>
+      <button id="auto-refresh" data-on="0">Auto-odświeżanie: OFF</button>
+      <button id="reload">Odśwież</button>
+    </div>
+  </header>
+
   <main>
+    <div class="print-header" id="print-header">
+      <h1>Raport Pomiarowy Sieci Prywatnej 5G — UiAM P5G Analytics Hub</h1>
+      <p id="print-meta"></p>
+    </div>
+
+    <div class="status-bar">
+      <span id="status-msg">Ładowanie telemetrii z serwera...</span>
+      <span id="last-updated"></span>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid" id="kpi-cards"></section>
+
+    <!-- Automated Diagnostics -->
     <section class="card">
-      <button id="load">Refresh statistics</button>
-      <div id="status" class="error" role="status"></div>
+      <h2>Automatyczna diagnostyka i ocena SLA 5G</h2>
+      <div class="insights" id="insights-box"></div>
     </section>
-    <section id="dashboard" class="hidden">
-      <div id="summary" class="card metrics"></div>
-      <section class="card">
-        <h2>Devices</h2>
-        <div class="table-wrap"><table><thead><tr><th>Device</th><th>Last sync</th><th>QoS sessions</th><th>QoE tests</th></tr></thead><tbody id="devices"></tbody></table></div>
-      </section>
-      <section class="card">
-        <h2>Measurement history</h2>
-        <div><button class="tab active" data-tab="qos">QoS drive tests</button><button class="tab" data-tab="qoe">QoE video tests</button></div>
-        <div id="qos-pane" class="table-wrap"></div>
-        <div id="qoe-pane" class="table-wrap hidden"></div>
-      </section>
+
+    <!-- Navigation Tabs -->
+    <div class="nav-tabs">
+      <button class="tab active" data-view="analytics">Wykresy i Analiza Statystyczna</button>
+      <button class="tab" data-view="map">Mapa Pokrycia GPS (5G)</button>
+      <button class="tab" data-view="compare">Porównanie Sesji (A vs B)</button>
+      <button class="tab" data-view="nodes">Węzły i Stacje gNodeB</button>
+      <button class="tab" data-view="history">Surowe Pomiary (QoS & QoE)</button>
+    </div>
+
+    <!-- VIEW 1: CHARTS -->
+    <section id="view-analytics" class="charts-grid">
+      <div class="card">
+        <h2>Przebieg czasowy parametrów radiowych (RSRP & SINR)</h2>
+        <div class="chart-box"><canvas id="chart-radio"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Przepustowość DL/UL (Mbps) i Opóźnienie (ms)</h2>
+        <div class="chart-box"><canvas id="chart-throughput"></canvas></div>
+      </div>
+      <div class="card full-span">
+        <h2>Oś czasu zmian komórki (NR PCI) i zdarzeń Handover</h2>
+        <div class="chart-box short"><canvas id="chart-pci"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>
+          <span>Korelacja QoS → QoE (Sygnał vs Przepustowość i MOS)</span>
+          <select id="scatter-x-axis" style="font-size:12px; padding:4px 8px;">
+            <option value="sinr">Oś X: SINR (dB)</option>
+            <option value="rsrp">Oś X: RSRP (dBm)</option>
+          </select>
+        </h2>
+        <div class="chart-box"><canvas id="chart-scatter"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Krzywe dystrybuanty CDF (Opóźnienie i Downlink)</h2>
+        <div class="chart-box"><canvas id="chart-cdf"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Porównanie węzłów pomiarowych (Mediana RSRP / Śr. DL / MOS)</h2>
+        <div class="chart-box"><canvas id="chart-devices"></canvas></div>
+      </div>
+      <div class="card">
+        <h2>Rozkład jakości sygnału 5G (Klasyfikacja 3GPP RSRP)</h2>
+        <div class="chart-box"><canvas id="chart-grades"></canvas></div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: GPS MAP -->
+    <section id="view-map" class="card hidden">
+      <h2>
+        <span>Mapa Drive-Testów 5G (Współrzędne GPS i parametry sieci)</span>
+        <button id="open-gnb-modal">+ Dodaj stację gNodeB</button>
+      </h2>
+      <div class="map-controls">
+        <div>
+          <label for="map-metric" style="color:var(--muted); margin-right:6px;">Koloruj punkty wg:</label>
+          <select id="map-metric">
+            <option value="rsrp">RSRP (dBm)</option>
+            <option value="sinr">SINR (dB)</option>
+            <option value="dl">Downlink (Mbps)</option>
+            <option value="latency">Opóźnienie Ping (ms)</option>
+            <option value="pci">Komórka NR PCI</option>
+          </select>
+        </div>
+        <label class="chk"><input type="checkbox" id="map-show-route" checked> Rysuj ścieżkę trasy</label>
+        <label class="chk"><input type="checkbox" id="map-show-ho" checked> Zdarzenia Handover / Utrata zasięgu</label>
+        <label class="chk"><input type="checkbox" id="map-show-gnb" checked> Stacje bazowe gNodeB</label>
+        <button id="map-pick-coord" type="button" style="margin-left:auto;">Wskaż gNodeB na mapie: OFF</button>
+      </div>
+      <div id="map"></div>
+      <div class="legend" id="map-legend"></div>
+    </section>
+
+    <!-- VIEW 3: A/B SESSION COMPARISON -->
+    <section id="view-compare" class="card hidden">
+      <h2>Porównywarka dwóch sesji pomiarowych (A vs B)</h2>
+      <div class="compare-bar">
+        <div>
+          <label>Sesja A (Bazowa)</label>
+          <select id="compare-a"></select>
+        </div>
+        <div>
+          <label>Sesja B (Porównywana)</label>
+          <select id="compare-b"></select>
+        </div>
+        <button class="primary" id="run-compare">Porównaj sesje</button>
+      </div>
+      <div id="compare-result"></div>
+      <div class="chart-box" style="margin-top:16px;"><canvas id="chart-compare"></canvas></div>
+    </section>
+
+    <!-- VIEW 4: NODES & gNodeB -->
+    <section id="view-nodes" class="hidden">
+      <div class="card">
+        <h2>Zarejestrowane węzły pomiarowe i metadane sprzętu</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Device ID</th>
+                <th>Nazwa węzła / Lokalizacja</th>
+                <th>Model urządzenia</th>
+                <th>System / Modem 5G</th>
+                <th>Źródło</th>
+                <th>Ostatnia sync.</th>
+                <th>Sesje QoS / Testy QoE</th>
+                <th>Akcje</th>
+              </tr>
+            </thead>
+            <tbody id="nodes-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Stacje bazowe gNodeB (Infrastruktura 5G)</span>
+          <button class="primary" id="open-gnb-modal-2">+ Dodaj stację gNodeB</button>
+        </h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nazwa stacji / Sektora</th>
+                <th>NR PCI</th>
+                <th>Pasmo / Konfiguracja</th>
+                <th>Współrzędne (Lat, Lon)</th>
+                <th>Azymut (°)</th>
+                <th>Notatki</th>
+                <th>Akcje</th>
+              </tr>
+            </thead>
+            <tbody id="gnb-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: RAW HISTORY -->
+    <section id="view-history" class="hidden">
+      <div class="card">
+        <h2>Sesje Drive-Testów QoS</h2>
+        <div class="table-wrap" id="qos-sessions-wrap"></div>
+      </div>
+      <div class="card">
+        <h2>Testy Jakości Wideo QoE</h2>
+        <div class="table-wrap" id="qoe-results-wrap"></div>
+      </div>
     </section>
   </main>
+
+  <!-- IMPORT CSV MODAL -->
+  <div id="import-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Importuj plik CSV z węzła pomiarowego 5G</h3>
+      <form id="import-form">
+        <div class="form-grid">
+          <div class="full">
+            <label>Plik CSV (separator , lub ;)</label>
+            <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" required>
+          </div>
+          <div>
+            <label>ID urządzenia (opcjonalnie)</label>
+            <input type="text" name="device_id" placeholder="np. phone-pg-01">
+          </div>
+          <div>
+            <label>Lokalizacja / Nazwa węzła</label>
+            <input type="text" name="node_name" placeholder="np. PG WETI-A 2. piętro">
+          </div>
+          <div>
+            <label>Model telefonu</label>
+            <input type="text" name="device_model" placeholder="np. Samsung Galaxy S23">
+          </div>
+          <div>
+            <label>Modem / Pasmo 5G</label>
+            <input type="text" name="modem_info" placeholder="np. n78 3.5GHz SA">
+          </div>
+          <div>
+            <label>Typ pomiarów w CSV</label>
+            <select name="record_type">
+              <option value="auto">Auto-detekcja (QoS / QoE)</option>
+              <option value="qos">QoS (Drive-test / radio)</option>
+              <option value="qoe">QoE (Testy wideo MOS)</option>
+            </select>
+          </div>
+          <div>
+            <label>Nazwa sesji (dla QoS)</label>
+            <input type="text" name="session_name" placeholder="np. Pomiar Kampus PG">
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" id="close-import">Anuluj</button>
+          <button type="submit" class="primary">Wgraj i scentralizuj</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ADD gNodeB MODAL -->
+  <div id="gnb-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Dodaj stację bazową gNodeB</h3>
+      <form id="gnb-form">
+        <div class="form-grid">
+          <div class="full">
+            <label>Nazwa stacji / sektora</label>
+            <input type="text" name="name" placeholder="np. gNodeB WETI-A Sektor 1" required>
+          </div>
+          <div>
+            <label>Szerokość geogr. (Latitude)</label>
+            <input type="number" step="any" name="latitude" id="gnb-lat" placeholder="54.3717" required>
+          </div>
+          <div>
+            <label>Długość geogr. (Longitude)</label>
+            <input type="number" step="any" name="longitude" id="gnb-lon" placeholder="18.6191" required>
+          </div>
+          <div>
+            <label>NR PCI (opcjonalnie)</label>
+            <input type="number" name="pci" placeholder="np. 2">
+          </div>
+          <div>
+            <label>Azymut anteny 0–359° (-1 = dookólna)</label>
+            <input type="number" min="-1" max="359" name="azimuth" value="-1">
+          </div>
+          <div>
+            <label>Pasmo 5G</label>
+            <input type="text" name="band" placeholder="np. n78 3.5 GHz SA">
+          </div>
+          <div>
+            <label>Notatki</label>
+            <input type="text" name="notes" placeholder="np. Dach budynku B">
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" id="close-gnb">Anuluj</button>
+          <button type="submit" class="primary">Zapisz stację</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     const $ = (id) => document.getElementById(id);
-    const safeText = (value) => value === undefined || value === null || value === "" ? "—" : String(value);
-    const dateText = (value) => value ? new Date(Number(value)).toLocaleString() : "—";
-    const cell = (row, value) => { const td = document.createElement("td"); td.textContent = safeText(value); row.append(td); };
-    const table = (headers, rows) => {
-      const el = document.createElement("table");
-      const head = el.createTHead().insertRow();
-      headers.forEach((value) => { const th = document.createElement("th"); th.textContent = value; head.append(th); });
-      const body = el.createTBody();
-      rows.forEach((values) => { const row = body.insertRow(); values.forEach((value) => cell(row, value)); });
-      return el;
-    };
+    const fmtDate = (v) => v ? new Date(Number(v)).toLocaleString("pl-PL") : "—";
+    let rawData = { devices: [], sessions: [], qoe_results: [], stations: [] };
+    let analyticsData = null;
+    let charts = {};
+    let leafletMap = null;
+    let leafletLayer = null;
+    let autoTimer = null;
+    let pickGnbMode = false;
 
-    async function loadStats() {
-      $("status").textContent = "";
-      $("load").disabled = true;
+    const PCI_PALETTE = ["#38bdf8", "#22c55e", "#f59e0b", "#a855f7", "#ec4899", "#14b8a6", "#f97316", "#6366f1"];
+
+    function getSelectedDevice() {
+      return $("device-filter").value || "ALL";
+    }
+
+    function getSelectedSession() {
+      return $("session-filter").value || "ALL";
+    }
+
+    function getFilteredSessions() {
+      const dev = getSelectedDevice();
+      const sess = getSelectedSession();
+      return rawData.sessions.filter((s) => {
+        const devOk = dev === "ALL" || s.device_id === dev;
+        const sessOk = sess === "ALL" || String(s.session.id) === String(sess);
+        return devOk && sessOk;
+      });
+    }
+
+    async function refreshAll() {
+      const dev = getSelectedDevice();
+      const sess = getSelectedSession();
+      $("status-msg").textContent = "Pobieranie danych...";
       try {
-        const response = await fetch("/api/stats");
-        if (!response.ok) throw new Error(`Request failed (${response.status}).`);
-        const data = await response.json();
-        render(data);
-        $("dashboard").classList.remove("hidden");
-      } catch (error) {
-        $("status").textContent = error.message || "Could not load statistics.";
-        $("dashboard").classList.add("hidden");
-      } finally {
-        $("load").disabled = false;
+        const [statsRes, anaRes] = await Promise.all([
+          fetch("/api/stats"),
+          fetch(`/api/analytics?device_id=${encodeURIComponent(dev)}&session_id=${encodeURIComponent(sess)}`)
+        ]);
+        if (!statsRes.ok || !anaRes.ok) throw new Error("Błąd komunikacji z API");
+        rawData = await statsRes.json();
+        analyticsData = await anaRes.json();
+        syncFilters();
+        renderKPIs();
+        renderInsights();
+        renderCharts();
+        renderMap();
+        renderCompareSelects();
+        renderNodes();
+        renderHistory();
+        $("status-msg").textContent = "Połączono z serwerem centralnym UiAM P5G.";
+        $("last-updated").textContent = `Ostatnia aktualizacja: ${new Date().toLocaleTimeString("pl-PL")}`;
+      } catch (err) {
+        $("status-msg").textContent = `Błąd: ${err.message}`;
       }
     }
 
-    function render(data) {
-      const samples = data.sessions.reduce((sum, item) => sum + item.samples.length, 0);
-      $("summary").replaceChildren(...[
-        ["Devices", data.devices.length], ["QoS sessions", data.sessions.length],
-        ["Samples", samples], ["QoE tests", data.qoe_results.length]
-      ].map(([label, value]) => {
-        const div = document.createElement("div"); div.className = "metric";
-        const name = document.createElement("span"); name.textContent = label;
-        const total = document.createElement("strong"); total.textContent = value;
-        div.append(name, total); return div;
-      }));
+    function syncFilters() {
+      const devSelect = $("device-filter");
+      const curDev = devSelect.value;
+      const devOpts = ['<option value="ALL">Wszystkie węzły / urządzenia (' + rawData.devices.length + ')</option>'];
+      rawData.devices.forEach((d) => {
+        const label = d.node_name ? `${d.node_name} (${d.device_id})` : (d.device_model ? `${d.device_model} (${d.device_id})` : d.device_id);
+        devOpts.push(`<option value="${d.device_id}">${label}</option>`);
+      });
+      devSelect.innerHTML = devOpts.join("");
+      if ([...devSelect.options].some((o) => o.value === curDev)) devSelect.value = curDev;
 
-      const qosCounts = new Map();
-      const qoeCounts = new Map();
-      data.sessions.forEach((item) => qosCounts.set(item.device_id, (qosCounts.get(item.device_id) || 0) + 1));
-      data.qoe_results.forEach((item) => qoeCounts.set(item.device_id, (qoeCounts.get(item.device_id) || 0) + 1));
-      $("devices").replaceChildren(...data.devices.map((device) => {
-        const row = document.createElement("tr");
-        [device.device_id, dateText(device.last_sync), qosCounts.get(device.device_id) || 0, qoeCounts.get(device.device_id) || 0].forEach((value) => cell(row, value));
-        return row;
-      }));
-
-      const qosRows = data.sessions.map(({ device_id, session, samples }) => [
-        session.name, safeText(session.dominantNetworkType), dateText(session.startTime), samples.length,
-        session.avgRsrp === 0 ? "—" : `${Number(session.avgRsrp).toFixed(0)} dBm`,
-        session.avgSinr === 0 ? "—" : `${Number(session.avgSinr).toFixed(1)} dB`,
-        session.avgGatewayLatency > 0 ? `${Number(session.avgGatewayLatency).toFixed(1)} ms` : "—",
-        session.maxDlThroughput > 0 ? `${Number(session.maxDlThroughput).toFixed(1)} Mbps` : "—", device_id
-      ]);
-      const qosTable = table(["Session", "Network", "Start", "Samples", "RSRP", "SINR", "Latency", "Max DL", "Device"], qosRows);
-      const qosSamples = data.sessions.flatMap(({ session, samples }) => samples.map((sample) => [
-        session.name, dateText(sample.timestamp), sample.networkType,
-        sample.latitude === 0 && sample.longitude === 0 ? "—" : `${sample.latitude}, ${sample.longitude}`,
-        sample.displayRsrp ?? (sample.nrSsRsrp > -140 ? sample.nrSsRsrp : sample.lteRsrp),
-        sample.displaySinr ?? (sample.nrSsSinr > -23 ? sample.nrSsSinr : sample.lteSinr),
-        sample.gatewayLatencyMs > 0 ? `${Number(sample.gatewayLatencyMs).toFixed(1)} ms` : "—",
-        sample.iperfDlMbps > 0 ? `${Number(sample.iperfDlMbps).toFixed(1)} Mbps` : "—",
-        sample.iperfUlMbps > 0 ? `${Number(sample.iperfUlMbps).toFixed(1)} Mbps` : "—"
-      ]));
-      const details = table(["Session", "Time", "Network", "Location (lat, lon)", "RSRP (dBm)", "SINR (dB)", "Latency", "DL", "UL"], qosSamples);
-      $("qos-pane").replaceChildren(qosTable, document.createElement("br"), details);
-
-      const qoeRows = data.qoe_results.map(({ device_id, result }) => [
-        result.videoName, safeText(result.networkType), dateText(result.timestamp), safeText(result.videoResolution),
-        `${safeText(result.playbackMode)} / ${safeText(result.streamMode)}`,
-        `${result.subjectiveMos} / 5`, Number(result.estimatedMos).toFixed(2),
-        `${result.startupDelayMs} ms`, result.stallCount, `${(result.avgBitrateKbps / 1000).toFixed(1)} Mbps`, device_id
-      ]);
-      $("qoe-pane").replaceChildren(table(["Video", "Network", "Time", "Resolution", "Playback / stream", "MOS", "Estimated", "Startup", "Stalls", "Bitrate", "Device"], qoeRows));
+      const activeDev = devSelect.value;
+      const sessSelect = $("session-filter");
+      const curSess = sessSelect.value;
+      const availableSessions = rawData.sessions.filter((s) => activeDev === "ALL" || s.device_id === activeDev);
+      const sessOpts = ['<option value="ALL">Wszystkie sesje (' + availableSessions.length + ')</option>'];
+      availableSessions.forEach(({ device_id, session, samples }) => {
+        const prefix = activeDev === "ALL" ? `[${device_id}] ` : "";
+        sessOpts.push(`<option value="${session.id}">${prefix}${session.name || "Sesja #" + session.id} (${samples.length} próbek)</option>`);
+      });
+      sessSelect.innerHTML = sessOpts.join("");
+      if ([...sessSelect.options].some((o) => o.value === curSess)) {
+        sessSelect.value = curSess;
+      } else {
+        sessSelect.value = "ALL";
+      }
     }
 
-    $("load").addEventListener("click", loadStats);
-    document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((item) => item.classList.toggle("active", item === tab));
-      $("qos-pane").classList.toggle("hidden", tab.dataset.tab !== "qos");
-      $("qoe-pane").classList.toggle("hidden", tab.dataset.tab !== "qoe");
-    }));
-    loadStats();
+    function renderKPIs() {
+      const k = analyticsData.kpis;
+      const filteredSessions = getFilteredSessions();
+      const totalSamples = filteredSessions.reduce((acc, s) => acc + s.samples.length, 0);
+
+      const cards = [
+        { lbl: "Aktywne węzły 5G", val: rawData.devices.length, sub: `Sesje QoS: ${filteredSessions.length} | Próbki: ${totalSamples}` },
+        { lbl: "RSRP (Mediana p50)", val: k.rsrp.count ? `${k.rsrp.p50} dBm` : "—", sub: k.rsrp.count ? `Min: ${k.rsrp.min} | Max: ${k.rsrp.max} dBm` : "Brak próbek" },
+        { lbl: "SINR (Mediana p50)", val: k.sinr.count ? `${k.sinr.p50} dB` : "—", sub: k.sinr.count ? `Średnia: ${k.sinr.mean} dB | p95: ${k.sinr.p95} dB` : "Brak próbek" },
+        { lbl: "Opóźnienie (p50 / p95)", val: k.latency.count ? `${k.latency.p50} ms` : "—", sub: k.latency.count ? `p95: ${k.latency.p95} ms | Max: ${k.latency.max} ms` : "Brak pomiarów ping" },
+        { lbl: "Downlink (Śr. / Max)", val: k.dl.count ? `${k.dl.mean} Mbps` : "—", sub: k.dl.count ? `Szczyt: ${k.dl.max} Mbps | UL śr.: ${k.ul.mean} Mbps` : "Brak testów iPerf" },
+        { lbl: "Jakość wideo QoE (MOS)", val: k.mos.count ? `${k.mos.mean} / 5.0` : "—", sub: k.mos.count ? `Testy: ${k.mos.count} | Zacięcia (stalls): ${k.total_stalls}` : "Brak testów QoE" }
+      ];
+
+      $("kpi-cards").innerHTML = cards.map((c) => `
+        <div class="kpi">
+          <div class="lbl"><span>${c.lbl}</span></div>
+          <div class="val">${c.val}</div>
+          <div class="sub">${c.sub}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderInsights() {
+      $("insights-box").innerHTML = analyticsData.insights.map((i) => `
+        <div class="insight ${i.level}">
+          <strong>${i.title}</strong>
+          <span>${i.detail}</span>
+        </div>
+      `).join("");
+    }
+
+    function destroyChart(key) {
+      if (charts[key]) { charts[key].destroy(); delete charts[key]; }
+    }
+
+    function renderCharts() {
+      if (typeof Chart === "undefined") return;
+      const samples = getFilteredSessions()
+        .flatMap((s) => s.samples)
+        .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+        .slice(-180);
+
+      const labels = samples.map((s) => s.timestamp ? new Date(Number(s.timestamp)).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
+      const rsrpSeries = samples.map((s) => {
+        const v = s.displayRsrp ?? s.nrSsRsrp ?? s.lteRsrp ?? null;
+        return (v !== null && v > -139 && v < -20) ? v : null;
+      });
+      const sinrSeries = samples.map((s) => {
+        const v = s.displaySinr ?? s.nrSsSinr ?? s.lteSinr ?? null;
+        return (v !== null && v > -22.5 && v < 60) ? v : null;
+      });
+      const dlSeries = samples.map((s) => s.iperfDlMbps > 0 ? s.iperfDlMbps : null);
+      const ulSeries = samples.map((s) => s.iperfUlMbps > 0 ? s.iperfUlMbps : null);
+      const latSeries = samples.map((s) => s.gatewayLatencyMs > 0 ? s.gatewayLatencyMs : null);
+      const pciSeries = samples.map((s, i) => {
+        if (rsrpSeries[i] === null) return null;
+        const p = Number(s.pci);
+        return Number.isFinite(p) && p >= 0 ? p : null;
+      });
+
+      const commonOpts = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", maxTicksLimit: 10 }, grid: { color: "rgba(148,163,184,0.1)" } },
+          y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } }
+        }
+      };
+
+      destroyChart("radio");
+      charts.radio = new Chart($("chart-radio"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "RSRP (dBm)", data: rsrpSeries, borderColor: "#38bdf8", backgroundColor: "rgba(56,189,248,0.15)", tension: 0.25, spanGaps: true },
+            { label: "SINR (dB)", data: sinrSeries, borderColor: "#a855f7", backgroundColor: "rgba(168,85,247,0.15)", tension: 0.25, spanGaps: true }
+          ]
+        },
+        options: commonOpts
+      });
+
+      destroyChart("throughput");
+      charts.throughput = new Chart($("chart-throughput"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            { label: "Downlink (Mbps)", data: dlSeries, borderColor: "#22c55e", tension: 0.25, spanGaps: true },
+            { label: "Uplink (Mbps)", data: ulSeries, borderColor: "#eab308", tension: 0.25, spanGaps: true },
+            { label: "Latency (ms)", data: latSeries, borderColor: "#f97316", tension: 0.25, spanGaps: true }
+          ]
+        },
+        options: commonOpts
+      });
+
+      // PCI & Handover Step Timeline
+      destroyChart("pci");
+      charts.pci = new Chart($("chart-pci"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Aktywna komórka NR PCI (przerwa = utrata zasięgu)",
+              data: pciSeries,
+              borderColor: "#38bdf8",
+              backgroundColor: "rgba(56,189,248,0.18)",
+              stepped: "before",
+              spanGaps: false,
+              pointRadius: 3
+            }
+          ]
+        },
+        options: {
+          ...commonOpts,
+          scales: {
+            x: { ticks: { color: "#94a3b8", maxTicksLimit: 14 }, grid: { color: "rgba(148,163,184,0.1)" } },
+            y: {
+              ticks: { color: "#94a3b8", stepSize: 1, precision: 0 },
+              grid: { color: "rgba(148,163,184,0.1)" },
+              title: { display: true, text: "NR PCI", color: "#94a3b8" }
+            }
+          }
+        }
+      });
+
+      // Scatter Plot: QoS -> QoE (SINR / RSRP vs Downlink & MOS)
+      const xMode = $("scatter-x-axis").value || "sinr";
+      const dlScatter = [];
+      samples.forEach((s, i) => {
+        const xVal = xMode === "sinr" ? sinrSeries[i] : rsrpSeries[i];
+        if (xVal !== null && s.iperfDlMbps > 0) {
+          dlScatter.push({ x: xVal, y: s.iperfDlMbps });
+        }
+      });
+
+      const dev = getSelectedDevice();
+      const qoeScatter = [];
+      rawData.qoe_results
+        .filter((q) => dev === "ALL" || q.device_id === dev)
+        .forEach((q) => {
+          const r = q.result;
+          const mos = r.estimatedMos || r.subjectiveMos;
+          const xVal = xMode === "sinr" ? (r.sinrDb ?? r.sinr ?? null) : (r.rsrpDbm ?? r.rsrp ?? null);
+          if (xVal !== null && mos > 0) {
+            qoeScatter.push({ x: Number(xVal), y: Number(mos) });
+          }
+        });
+
+      destroyChart("scatter");
+      charts.scatter = new Chart($("chart-scatter"), {
+        type: "scatter",
+        data: {
+          datasets: [
+            {
+              label: "Downlink (Mbps)",
+              data: dlScatter,
+              backgroundColor: "rgba(34, 197, 94, 0.75)",
+              yAxisID: "y"
+            },
+            {
+              label: "Wideo MOS (1–5)",
+              data: qoeScatter,
+              backgroundColor: "rgba(168, 85, 247, 0.85)",
+              pointRadius: 5,
+              yAxisID: "y1"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+          scales: {
+            x: {
+              type: "linear",
+              title: { display: true, text: xMode === "sinr" ? "SINR (dB)" : "RSRP (dBm)", color: "#94a3b8" },
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(148,163,184,0.1)" }
+            },
+            y: {
+              type: "linear",
+              position: "left",
+              title: { display: true, text: "Downlink (Mbps)", color: "#22c55e" },
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(148,163,184,0.1)" }
+            },
+            y1: {
+              type: "linear",
+              position: "right",
+              min: 1,
+              max: 5,
+              title: { display: true, text: "MOS", color: "#a855f7" },
+              ticks: { color: "#94a3b8" },
+              grid: { drawOnChartArea: false }
+            }
+          }
+        }
+      });
+
+      // CDF Chart (Latency & Downlink)
+      const cdf = analyticsData.cdf || { latency: [], dl: [] };
+      destroyChart("cdf");
+      charts.cdf = new Chart($("chart-cdf"), {
+        type: "scatter",
+        data: {
+          datasets: [
+            {
+              label: "CDF Opóźnienia (ms)",
+              data: cdf.latency,
+              borderColor: "#f97316",
+              backgroundColor: "rgba(249,115,22,0.2)",
+              showLine: true,
+              tension: 0.2,
+              pointRadius: 2
+            },
+            {
+              label: "CDF Downlink (Mbps)",
+              data: cdf.dl,
+              borderColor: "#38bdf8",
+              backgroundColor: "rgba(56,189,248,0.2)",
+              showLine: true,
+              tension: 0.2,
+              pointRadius: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+          scales: {
+            x: {
+              type: "linear",
+              title: { display: true, text: "Wartość (ms / Mbps)", color: "#94a3b8" },
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(148,163,184,0.1)" }
+            },
+            y: {
+              min: 0,
+              max: 100,
+              title: { display: true, text: "Dystrybuanta CDF (%)", color: "#94a3b8" },
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(148,163,184,0.1)" }
+            }
+          }
+        }
+      });
+
+      destroyChart("devices");
+      const comp = analyticsData.device_comparison;
+      charts.devices = new Chart($("chart-devices"), {
+        type: "bar",
+        data: {
+          labels: comp.map((c) => c.label),
+          datasets: [
+            { label: "Śr. Downlink (Mbps)", data: comp.map((c) => c.dl_mean), backgroundColor: "#38bdf8" },
+            { label: "Mediana Opóźnienia (ms)", data: comp.map((c) => c.lat_p50), backgroundColor: "#f59e0b" },
+            { label: "Śr. MOS (x10)", data: comp.map((c) => c.mos_mean * 10), backgroundColor: "#22c55e" }
+          ]
+        },
+        options: commonOpts
+      });
+
+      destroyChart("grades");
+      const g = analyticsData.rsrp_grades;
+      charts.grades = new Chart($("chart-grades"), {
+        type: "doughnut",
+        data: {
+          labels: ["Excellent (>= -80 dBm)", "Good (-80..-90 dBm)", "Fair (-90..-100 dBm)", "Poor (< -100 dBm)"],
+          datasets: [{
+            data: [g.excellent, g.good, g.fair, g.poor],
+            backgroundColor: ["#22c55e", "#84cc16", "#f59e0b", "#ef4444"],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "right", labels: { color: "#cbd5e1", font: { size: 11 } } } }
+        }
+      });
+    }
+
+    function metricColor(metric, s, pciColorMap) {
+      const rsrp = s.displayRsrp ?? s.nrSsRsrp ?? s.lteRsrp ?? null;
+      const validRsrp = (typeof rsrp === "number" && rsrp > -139 && rsrp < -20) ? rsrp : null;
+      if (validRsrp === null) return "#64748b";
+
+      if (metric === "rsrp") {
+        if (validRsrp >= -80) return "#22c55e";
+        if (validRsrp >= -90) return "#84cc16";
+        if (validRsrp >= -100) return "#f59e0b";
+        return "#ef4444";
+      }
+      if (metric === "sinr") {
+        const sinr = s.displaySinr ?? s.nrSsSinr ?? s.lteSinr ?? null;
+        if (typeof sinr !== "number" || sinr <= -22.5) return "#64748b";
+        if (sinr >= 20) return "#22c55e";
+        if (sinr >= 13) return "#84cc16";
+        if (sinr >= 0) return "#f59e0b";
+        return "#ef4444";
+      }
+      if (metric === "dl") {
+        const dl = s.iperfDlMbps || 0;
+        if (dl <= 0) return "#64748b";
+        if (dl >= 300) return "#22c55e";
+        if (dl >= 100) return "#38bdf8";
+        if (dl >= 20) return "#f59e0b";
+        return "#ef4444";
+      }
+      if (metric === "latency") {
+        const lat = s.gatewayLatencyMs || 0;
+        if (lat <= 0) return "#64748b";
+        if (lat <= 15) return "#22c55e";
+        if (lat <= 30) return "#84cc16";
+        if (lat <= 60) return "#f59e0b";
+        return "#ef4444";
+      }
+      if (metric === "pci") {
+        const pciKey = String(s.pci ?? "").trim();
+        return pciKey ? (pciColorMap.get(pciKey) || "#38bdf8") : "#64748b";
+      }
+      return "#38bdf8";
+    }
+
+    function updateMapLegend(metric, pciColorMap, count, hoCount) {
+      let items = [];
+      if (metric === "rsrp") {
+        items = [
+          ['#22c55e', 'Excellent (≥ -80 dBm)'],
+          ['#84cc16', 'Good (-80 do -90 dBm)'],
+          ['#f59e0b', 'Fair (-90 do -100 dBm)'],
+          ['#ef4444', 'Poor (< -100 dBm)'],
+          ['#64748b', 'Brak zasięgu']
+        ];
+      } else if (metric === "sinr") {
+        items = [
+          ['#22c55e', 'Excellent (≥ 20 dB)'],
+          ['#84cc16', 'Good (13 do 20 dB)'],
+          ['#f59e0b', 'Fair (0 do 13 dB)'],
+          ['#ef4444', 'Poor (< 0 dB)'],
+          ['#64748b', 'Brak danych']
+        ];
+      } else if (metric === "dl") {
+        items = [
+          ['#22c55e', '≥ 300 Mbps'],
+          ['#38bdf8', '100–300 Mbps'],
+          ['#f59e0b', '20–100 Mbps'],
+          ['#ef4444', '< 20 Mbps'],
+          ['#64748b', 'Brak testu iPerf']
+        ];
+      } else if (metric === "latency") {
+        items = [
+          ['#22c55e', '≤ 15 ms (URLLC/Gaming)'],
+          ['#84cc16', '15–30 ms'],
+          ['#f59e0b', '30–60 ms'],
+          ['#ef4444', '> 60 ms'],
+          ['#64748b', 'Brak pomiaru ping']
+        ];
+      } else if (metric === "pci") {
+        pciColorMap.forEach((color, pci) => {
+          items.push([color, `NR PCI ${pci}`]);
+        });
+        items.push(['#64748b', 'Brak PCI / Brak zasięgu']);
+      }
+
+      const legendHtml = items.map(([c, lbl]) => `<span><i class="dot" style="background:${c}"></i>${lbl}</span>`).join("");
+      $("map-legend").innerHTML = `
+        ${legendHtml}
+        <span style="margin-left:auto">Punkty GPS: <b>${count}</b> | Handovery: <b>${hoCount}</b></span>
+      `;
+    }
+
+    function destinationPoint(lat, lon, bearingDeg, distMeters) {
+      const R = 6378137;
+      const brng = (bearingDeg * Math.PI) / 180;
+      const lat1 = (lat * Math.PI) / 180;
+      const lon1 = (lon * Math.PI) / 180;
+      const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distMeters / R) + Math.cos(lat1) * Math.sin(distMeters / R) * Math.cos(brng));
+      const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(distMeters / R) * Math.cos(lat1), Math.cos(distMeters / R) - Math.sin(lat1) * Math.sin(lat2));
+      return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
+    }
+
+    function renderMap() {
+      if (typeof L === "undefined") return;
+      if (!leafletMap) {
+        leafletMap = L.map("map").setView([54.3717, 18.6191], 16);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "© OpenStreetMap contributors",
+          maxZoom: 19
+        }).addTo(leafletMap);
+        leafletLayer = L.layerGroup().addTo(leafletMap);
+
+        leafletMap.on("click", (e) => {
+          if (!pickGnbMode) return;
+          $("gnb-lat").value = e.latlng.lat.toFixed(6);
+          $("gnb-lon").value = e.latlng.lng.toFixed(6);
+          pickGnbMode = false;
+          $("map-pick-coord").textContent = "Wskaż gNodeB na mapie: OFF";
+          $("gnb-modal").classList.remove("hidden");
+        });
+      }
+      leafletLayer.clearLayers();
+
+      const metric = $("map-metric").value || "rsrp";
+      const showRoute = $("map-show-route").checked;
+      const showHo = $("map-show-ho").checked;
+      const showGnb = $("map-show-gnb").checked;
+
+      const filteredSessions = getFilteredSessions();
+      const pciColorMap = new Map();
+      let colorIdx = 0;
+      filteredSessions.forEach(({ samples }) => {
+        samples.forEach((s) => {
+          const p = String(s.pci ?? "").trim();
+          if (p && !pciColorMap.has(p)) {
+            pciColorMap.set(p, PCI_PALETTE[colorIdx % PCI_PALETTE.length]);
+            colorIdx++;
+          }
+        });
+      });
+
+      const bounds = [];
+      let count = 0;
+      let hoCount = 0;
+
+      filteredSessions.forEach(({ device_id, session, samples }) => {
+        const routeCoords = [];
+        let prevValidPci = null;
+        let prevHadSignal = null;
+
+        samples.forEach((s) => {
+          if (s.latitude && s.longitude && Math.abs(s.latitude) > 0.1 && Math.abs(s.longitude) > 0.1) {
+            const coord = [s.latitude, s.longitude];
+            routeCoords.push(coord);
+            bounds.push(coord);
+            count++;
+
+            const rawRsrp = s.displayRsrp ?? s.nrSsRsrp ?? s.lteRsrp ?? null;
+            const validRsrp = (typeof rawRsrp === "number" && rawRsrp > -139 && rawRsrp < -20) ? rawRsrp : null;
+            const rawSinr = s.displaySinr ?? s.nrSsSinr ?? s.lteSinr ?? null;
+            const validSinr = (typeof rawSinr === "number" && rawSinr > -22.5 && rawSinr < 60) ? rawSinr : "—";
+            const curPci = String(s.pci ?? "").trim();
+
+            const marker = L.circleMarker(coord, {
+              radius: 6.5,
+              fillColor: metricColor(metric, s, pciColorMap),
+              color: "#0b101b",
+              weight: 1.5,
+              fillOpacity: 0.92
+            });
+            marker.bindPopup(`
+              <b>${session.name || "Sesja 5G"}</b><br>
+              Urządzenie: ${device_id}<br>
+              Sieć: ${s.networkType || "5G"}${curPci ? ` (PCI: <b>${curPci}</b>)` : ""}<br>
+              RSRP: <b>${validRsrp !== null ? validRsrp + " dBm" : "Brak zasięgu"}</b> | SINR: <b>${validSinr !== "—" ? validSinr + " dB" : "—"}</b><br>
+              DL: ${s.iperfDlMbps || 0} Mbps | UL: ${s.iperfUlMbps || 0} Mbps | Ping: ${s.gatewayLatencyMs || 0} ms<br>
+              Czas: ${fmtDate(s.timestamp)}
+            `);
+            marker.addTo(leafletLayer);
+
+            // Detect Handover or Signal Loss
+            const hasSignal = validRsrp !== null;
+            if (hasSignal && curPci) {
+              if (prevValidPci !== null && prevValidPci !== curPci) {
+                hoCount++;
+                if (showHo) {
+                  const hoMarker = L.marker(coord, {
+                    icon: L.divIcon({
+                      className: "ho-badge",
+                      html: "HO",
+                      iconSize: [24, 20],
+                      iconAnchor: [12, 10]
+                    })
+                  });
+                  hoMarker.bindPopup(`<b>Handover 5G</b><br>Zmiana komórki: PCI <b>${prevValidPci} → ${curPci}</b><br>Czas: ${fmtDate(s.timestamp)}`);
+                  hoMarker.addTo(leafletLayer);
+                }
+              }
+              prevValidPci = curPci;
+            } else if (!hasSignal && prevHadSignal === true) {
+              if (showHo) {
+                const lossMarker = L.marker(coord, {
+                  icon: L.divIcon({
+                    className: "loss-badge",
+                    html: "!",
+                    iconSize: [20, 20],
+                    iconAnchor: [10, 10]
+                  })
+                });
+                lossMarker.bindPopup(`<b>Utrata zasięgu (No Carrier)</b><br>Ostatnie PCI: ${prevValidPci || "—"}<br>Czas: ${fmtDate(s.timestamp)}`);
+                lossMarker.addTo(leafletLayer);
+              }
+            }
+            prevHadSignal = hasSignal;
+          }
+        });
+
+        if (showRoute && routeCoords.length > 1) {
+          L.polyline(routeCoords, {
+            color: "#38bdf8",
+            weight: 2.5,
+            opacity: 0.55,
+            dashArray: "5, 6"
+          }).addTo(leafletLayer);
+        }
+      });
+
+      // Render gNodeB Base Stations
+      if (showGnb && Array.isArray(rawData.stations)) {
+        rawData.stations.forEach((st) => {
+          const pos = [st.latitude, st.longitude];
+          bounds.push(pos);
+          const gnbMarker = L.marker(pos, {
+            icon: L.divIcon({
+              className: "gnb-badge",
+              html: "gNB",
+              iconSize: [32, 24],
+              iconAnchor: [16, 12]
+            })
+          });
+          gnbMarker.bindPopup(`
+            <b>Stacja bazowa: ${st.name}</b><br>
+            PCI: <b>${st.pci >= 0 ? st.pci : "—"}</b> | Pasmo: ${st.band || "—"}<br>
+            Azymut: ${st.azimuth >= 0 ? st.azimuth + "°" : "Dookólna"}<br>
+            ${st.notes ? `Notatki: ${st.notes}` : ""}
+          `);
+          gnbMarker.addTo(leafletLayer);
+
+          if (st.azimuth >= 0 && st.azimuth < 360) {
+            const leftEdge = destinationPoint(st.latitude, st.longitude, (st.azimuth - 32 + 360) % 360, 180);
+            const centerTip = destinationPoint(st.latitude, st.longitude, st.azimuth, 210);
+            const rightEdge = destinationPoint(st.latitude, st.longitude, (st.azimuth + 32) % 360, 180);
+            L.polygon([pos, leftEdge, centerTip, rightEdge], {
+              color: "#38bdf8",
+              weight: 1.5,
+              fillColor: "#38bdf8",
+              fillOpacity: 0.14
+            }).addTo(leafletLayer);
+          }
+        });
+      }
+
+      updateMapLegend(metric, pciColorMap, count, hoCount);
+      if (bounds.length > 0) {
+        leafletMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 18 });
+      }
+    }
+
+    function renderCompareSelects() {
+      const selA = $("compare-a");
+      const selB = $("compare-b");
+      const curA = selA.value;
+      const curB = selB.value;
+
+      const options = rawData.sessions.map(({ device_id, session, samples }) => {
+        const key = `${device_id}::${session.id}`;
+        return `<option value="${key}">[${device_id}] ${session.name || "Sesja #" + session.id} (${samples.length} próbek)</option>`;
+      });
+
+      selA.innerHTML = options.join("") || '<option value="">Brak sesji</option>';
+      selB.innerHTML = options.join("") || '<option value="">Brak sesji</option>';
+
+      if ([...selA.options].some((o) => o.value === curA)) {
+        selA.value = curA;
+      } else if (selA.options.length > 0) {
+        selA.selectedIndex = 0;
+      }
+
+      if ([...selB.options].some((o) => o.value === curB)) {
+        selB.value = curB;
+      } else if (selB.options.length > 1) {
+        selB.selectedIndex = 1;
+      }
+
+      if (selA.value && selB.value) {
+        runComparison();
+      } else {
+        $("compare-result").innerHTML = '<p style="color:var(--muted); font-size:13px;">Zaimportuj lub zsynchronizuj co najmniej jedną sesję QoS, aby uruchomić porównanie.</p>';
+      }
+    }
+
+    function fmtDelta(val, unit, higherIsBetter = true) {
+      if (!Number.isFinite(val) || Math.abs(val) < 0.01) return `<span class="delta-neu">0 ${unit}</span>`;
+      const sign = val > 0 ? "+" : "";
+      const isGood = higherIsBetter ? val > 0 : val < 0;
+      const cls = isGood ? "delta-pos" : "delta-neg";
+      return `<span class="${cls}">${sign}${val.toFixed(2)} ${unit}</span>`;
+    }
+
+    async function runComparison() {
+      const a = $("compare-a").value;
+      const b = $("compare-b").value;
+      if (!a || !b) return;
+      const res = await fetch(`/api/compare?session_a=${encodeURIComponent(a)}&session_b=${encodeURIComponent(b)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const A = data.a;
+      const B = data.b;
+      const d = data.deltas;
+
+      $("compare-result").innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Metryka</th>
+                <th>Sesja A: ${A.session_name} (${A.device_id})</th>
+                <th>Sesja B: ${B.session_name} (${B.device_id})</th>
+                <th>Różnica (B − A)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Liczba próbek / Handovery</td><td>${A.sample_count} / ${A.handover_count} HO</td><td>${B.sample_count} / ${B.handover_count} HO</td><td>${fmtDelta(B.handover_count - A.handover_count, "HO", false)}</td></tr>
+              <tr><td>RSRP Mediana (p50)</td><td><b>${A.rsrp.p50} dBm</b></td><td><b>${B.rsrp.p50} dBm</b></td><td>${fmtDelta(d.rsrp_p50, "dBm", true)}</td></tr>
+              <tr><td>SINR Mediana (p50)</td><td><b>${A.sinr.p50} dB</b></td><td><b>${B.sinr.p50} dB</b></td><td>${fmtDelta(d.sinr_p50, "dB", true)}</td></tr>
+              <tr><td>Opóźnienie p50 / p95</td><td>${A.latency.p50} ms / ${A.latency.p95} ms</td><td>${B.latency.p50} ms / ${B.latency.p95} ms</td><td>${fmtDelta(d.lat_p50, "ms (p50)", false)} | ${fmtDelta(d.lat_p95, "ms (p95)", false)}</td></tr>
+              <tr><td>Downlink Śr. / Max</td><td>${A.dl.mean} / ${A.dl.max} Mbps</td><td>${B.dl.mean} / ${B.dl.max} Mbps</td><td>${fmtDelta(d.dl_mean, "Mbps", true)}</td></tr>
+              <tr><td>Uplink Śr.</td><td>${A.ul.mean} Mbps</td><td>${B.ul.mean} Mbps</td><td>${fmtDelta(d.ul_mean, "Mbps", true)}</td></tr>
+              <tr><td>Utrata zasięgu (No Carrier)</td><td>${A.no_carrier_pct}%</td><td>${B.no_carrier_pct}%</td><td>${fmtDelta(B.no_carrier_pct - A.no_carrier_pct, "%", false)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      destroyChart("compare");
+      charts.compare = new Chart($("chart-compare"), {
+        type: "bar",
+        data: {
+          labels: ["SINR p50 (dB)", "Opóźnienie p50 (ms)", "Opóźnienie p95 (ms)", "Downlink Śr. (Mbps)", "Uplink Śr. (Mbps)"],
+          datasets: [
+            {
+              label: `Sesja A: ${A.session_name}`,
+              data: [A.sinr.p50, A.latency.p50, A.latency.p95, A.dl.mean, A.ul.mean],
+              backgroundColor: "#38bdf8"
+            },
+            {
+              label: `Sesja B: ${B.session_name}`,
+              data: [B.sinr.p50, B.latency.p50, B.latency.p95, B.dl.mean, B.ul.mean],
+              backgroundColor: "#a855f7"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: {
+            x: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } },
+            y: { ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.1)" } }
+          }
+        }
+      });
+    }
+
+    function renderNodes() {
+      const qosMap = new Map();
+      const qoeMap = new Map();
+      rawData.sessions.forEach((s) => qosMap.set(s.device_id, (qosMap.get(s.device_id) || 0) + 1));
+      rawData.qoe_results.forEach((q) => qoeMap.set(q.device_id, (qoeMap.get(q.device_id) || 0) + 1));
+
+      $("nodes-tbody").innerHTML = rawData.devices.map((d) => `
+        <tr>
+          <td><strong>${d.device_id}</strong></td>
+          <td>${d.node_name || '<span style="color:#64748b">Nie przypisano</span>'}</td>
+          <td>${d.device_model || "—"}</td>
+          <td>${[d.os_version, d.modem_info].filter(Boolean).join(" / ") || "—"}</td>
+          <td><span class="pill">${d.source_type || "app_sync"}</span></td>
+          <td>${fmtDate(d.last_sync)}</td>
+          <td>${qosMap.get(d.device_id) || 0} sesji / ${qoeMap.get(d.device_id) || 0} testów</td>
+          <td>
+            <button onclick="editNode('${d.device_id}')">Edytuj opis</button>
+            <button class="danger" onclick="removeNode('${d.device_id}')">Usuń</button>
+          </td>
+        </tr>
+      `).join("") || '<tr><td colspan="8" style="color:#94a3b8">Brak zarejestrowanych urządzeń.</td></tr>';
+
+      $("gnb-tbody").innerHTML = (rawData.stations || []).map((st) => `
+        <tr>
+          <td><strong>${st.name}</strong></td>
+          <td><span class="pill">${st.pci >= 0 ? "PCI " + st.pci : "—"}</span></td>
+          <td>${st.band || "—"}</td>
+          <td>${Number(st.latitude).toFixed(6)}, ${Number(st.longitude).toFixed(6)}</td>
+          <td>${st.azimuth >= 0 ? st.azimuth + "°" : "Dookólna"}</td>
+          <td>${st.notes || "—"}</td>
+          <td><button class="danger" onclick="removeStation('${st.station_id}')">Usuń</button></td>
+        </tr>
+      `).join("") || '<tr><td colspan="7" style="color:#94a3b8">Brak dodanych stacji bazowych gNodeB.</td></tr>';
+    }
+
+    async function editNode(deviceId) {
+      const d = rawData.devices.find((x) => x.device_id === deviceId) || {};
+      const node_name = prompt("Nazwa węzła / lokalizacja na kampusie (np. PG-WETI-A Piętro 2):", d.node_name || "");
+      if (node_name === null) return;
+      const device_model = prompt("Model telefonu (np. Samsung Galaxy S23):", d.device_model || "");
+      if (device_model === null) return;
+      const os_version = prompt("Wersja systemu (np. Android 14):", d.os_version || "");
+      if (os_version === null) return;
+      const modem_info = prompt("Informacje o sieci / paśmie (np. n78 3.5GHz SA):", d.modem_info || "");
+      if (modem_info === null) return;
+
+      await fetch(`/api/devices/${encodeURIComponent(deviceId)}/metadata`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ node_name, device_model, os_version, modem_info })
+      });
+      refreshAll();
+    }
+
+    async function removeNode(deviceId) {
+      if (!confirm(`Usunąć urządzenie "${deviceId}" oraz wszystkie jego pomiary z bazy?`)) return;
+      await fetch(`/api/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
+      refreshAll();
+    }
+
+    async function removeStation(stationId) {
+      if (!confirm("Usunąć stację bazową gNodeB z mapy?")) return;
+      await fetch(`/api/stations/${encodeURIComponent(stationId)}`, { method: "DELETE" });
+      refreshAll();
+    }
+
+    function renderHistory() {
+      const dev = getSelectedDevice();
+      const sessions = getFilteredSessions();
+      const qoes = rawData.qoe_results.filter((q) => dev === "ALL" || q.device_id === dev);
+
+      $("qos-sessions-wrap").innerHTML = `
+        <table>
+          <thead><tr><th>Sesja</th><th>Urządzenie</th><th>Sieć</th><th>Start</th><th>Próbki</th><th>Śr. RSRP</th><th>Śr. SINR</th><th>Opóźnienie</th><th>Max DL</th></tr></thead>
+          <tbody>
+            ${sessions.map(({ device_id, session, samples }) => `
+              <tr>
+                <td><strong>${session.name || "—"}</strong></td>
+                <td>${device_id}</td>
+                <td><span class="pill">${session.dominantNetworkType || "—"}</span></td>
+                <td>${fmtDate(session.startTime)}</td>
+                <td>${samples.length}</td>
+                <td>${session.avgRsrp && session.avgRsrp > -139 ? Number(session.avgRsrp).toFixed(1) + " dBm" : "—"}</td>
+                <td>${session.avgSinr && session.avgSinr > -22.5 ? Number(session.avgSinr).toFixed(1) + " dB" : "—"}</td>
+                <td>${session.avgGatewayLatency > 0 ? Number(session.avgGatewayLatency).toFixed(1) + " ms" : "—"}</td>
+                <td>${session.maxDlThroughput > 0 ? Number(session.maxDlThroughput).toFixed(1) + " Mbps" : "—"}</td>
+              </tr>
+            `).join("") || '<tr><td colspan="9">Brak sesji QoS.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+
+      $("qoe-results-wrap").innerHTML = `
+        <table>
+          <thead><tr><th>Wideo</th><th>Urządzenie</th><th>Sieć</th><th>Rozdzielczość</th><th>MOS Sub. / Est.</th><th>Startup</th><th>Stalls</th><th>Bitrate</th><th>Czas</th></tr></thead>
+          <tbody>
+            ${qoes.map(({ device_id, result }) => `
+              <tr>
+                <td><strong>${result.videoName || "—"}</strong></td>
+                <td>${device_id}</td>
+                <td><span class="pill">${result.networkType || "—"}</span></td>
+                <td>${result.videoResolution || "—"}</td>
+                <td>${result.subjectiveMos || "—"} / <b>${Number(result.estimatedMos || 0).toFixed(2)}</b></td>
+                <td>${result.startupDelayMs ?? "—"} ms</td>
+                <td>${result.stallCount ?? 0}</td>
+                <td>${result.avgBitrateKbps ? (result.avgBitrateKbps / 1000).toFixed(1) + " Mbps" : "—"}</td>
+                <td>${fmtDate(result.timestamp)}</td>
+              </tr>
+            `).join("") || '<tr><td colspan="9">Brak testów QoE.</td></tr>'}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // Event listeners
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const view = btn.dataset.view;
+        ["analytics", "map", "compare", "nodes", "history"].forEach((v) => $(`view-${v}`).classList.toggle("hidden", v !== view));
+        if (view === "map" && leafletMap) {
+          setTimeout(() => { leafletMap.invalidateSize(); renderMap(); }, 100);
+        }
+      });
+    });
+
+    $("device-filter").addEventListener("change", () => {
+      $("session-filter").value = "ALL";
+      refreshAll();
+    });
+    $("session-filter").addEventListener("change", refreshAll);
+    $("scatter-x-axis").addEventListener("change", renderCharts);
+
+    ["map-metric", "map-show-route", "map-show-ho", "map-show-gnb"].forEach((id) => {
+      $(id).addEventListener("change", renderMap);
+    });
+
+    $("map-pick-coord").addEventListener("click", () => {
+      pickGnbMode = !pickGnbMode;
+      $("map-pick-coord").textContent = `Wskaż gNodeB na mapie: ${pickGnbMode ? "KLIKNIJ MAPĘ" : "OFF"}`;
+    });
+
+    $("run-compare").addEventListener("click", runComparison);
+    $("compare-a").addEventListener("change", runComparison);
+    $("compare-b").addEventListener("change", runComparison);
+
+    $("reload").addEventListener("click", refreshAll);
+    $("export-qos").addEventListener("click", () => {
+      const dev = encodeURIComponent(getSelectedDevice());
+      const sess = encodeURIComponent(getSelectedSession());
+      window.location.href = `/api/export/csv?kind=qos&device_id=${dev}&session_id=${sess}`;
+    });
+    $("export-qoe").addEventListener("click", () => {
+      window.location.href = "/api/export/csv?kind=qoe";
+    });
+    $("export-geojson").addEventListener("click", () => {
+      const dev = encodeURIComponent(getSelectedDevice());
+      const sess = encodeURIComponent(getSelectedSession());
+      window.location.href = `/api/export/geojson?device_id=${dev}&session_id=${sess}`;
+    });
+    $("print-report").addEventListener("click", () => {
+      const devLabel = $("device-filter").selectedOptions[0]?.textContent || "Wszystkie";
+      const sessLabel = $("session-filter").selectedOptions[0]?.textContent || "Wszystkie";
+      $("print-meta").textContent = `Wygenerowano: ${new Date().toLocaleString("pl-PL")} | Węzeł: ${devLabel} | Sesja: ${sessLabel}`;
+      window.print();
+    });
+
+    $("auto-refresh").addEventListener("click", (e) => {
+      const btn = e.target;
+      const isOn = btn.dataset.on === "1";
+      if (isOn) {
+        clearInterval(autoTimer);
+        btn.dataset.on = "0";
+        btn.textContent = "Auto-odświeżanie: OFF";
+      } else {
+        autoTimer = setInterval(refreshAll, 5000);
+        btn.dataset.on = "1";
+        btn.textContent = "Auto-odświeżanie: ON (5s)";
+      }
+    });
+
+    $("open-import").addEventListener("click", () => $("import-modal").classList.remove("hidden"));
+    $("close-import").addEventListener("click", () => $("import-modal").classList.add("hidden"));
+
+    $("open-gnb-modal").addEventListener("click", () => $("gnb-modal").classList.remove("hidden"));
+    $("open-gnb-modal-2").addEventListener("click", () => $("gnb-modal").classList.remove("hidden"));
+    $("close-gnb").addEventListener("click", () => $("gnb-modal").classList.add("hidden"));
+
+    $("import-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = await fetch("/api/import/csv", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        alert("Błąd importu CSV: " + (data.detail || res.status));
+        return;
+      }
+      $("import-modal").classList.add("hidden");
+      e.target.reset();
+      refreshAll();
+    });
+
+    $("gnb-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const payload = {
+        name: String(fd.get("name") || "").trim(),
+        latitude: Number(fd.get("latitude")),
+        longitude: Number(fd.get("longitude")),
+        pci: fd.get("pci") !== "" && fd.get("pci") !== null ? Number(fd.get("pci")) : -1,
+        azimuth: fd.get("azimuth") !== "" && fd.get("azimuth") !== null ? Number(fd.get("azimuth")) : -1,
+        band: String(fd.get("band") || "").trim(),
+        notes: String(fd.get("notes") || "").trim()
+      };
+      const res = await fetch("/api/stations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        alert("Nie udało się zapisać stacji gNodeB");
+        return;
+      }
+      $("gnb-modal").classList.add("hidden");
+      e.target.reset();
+      refreshAll();
+    });
+
+    refreshAll();
   </script>
 </body>
 </html>
