@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Log
 import org.osmdroid.config.Configuration
 import uiam.p5g.data.preferences.SettingsManager
+import uiam.p5g.telemetry.AutoSyncManager
 import java.io.File
 
 class P5GApplication : Application() {
@@ -42,5 +43,8 @@ class P5GApplication : Application() {
         } catch (e: Exception) {
             Log.e("P5G_APP", "Failed to initialize osmdroid: ${e.message}", e)
         }
+
+        // 4. Automatic upload of measurements to the statistics server
+        AutoSyncManager.init(this)
     }
 }

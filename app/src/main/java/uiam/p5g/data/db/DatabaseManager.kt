@@ -535,6 +535,40 @@ class DatabaseManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAM
         return list
     }
 
+    /** Highest sample row id per session (sessions without samples are absent). */
+    fun getMaxSampleIdPerSession(): Map<Long, Long> {
+        val map = mutableMapOf<Long, Long>()
+        readableDatabase.rawQuery(
+            "SELECT $COL_SAMPLE_SESSION_ID, MAX($COL_SAMPLE_ID) FROM $TABLE_SAMPLES GROUP BY $COL_SAMPLE_SESSION_ID",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                map[cursor.getLong(0)] = cursor.getLong(1)
+            }
+        }
+        return map
+    }
+
+    /** Samples of a session with row id greater than [afterId], ordered by id, at most [limit] rows. */
+    fun getSamplesForSessionAfter(sessionId: Long, afterId: Long, limit: Int): List<MeasurementSample> {
+        val list = mutableListOf<MeasurementSample>()
+        readableDatabase.query(
+            TABLE_SAMPLES,
+            null,
+            "$COL_SAMPLE_SESSION_ID = ? AND $COL_SAMPLE_ID > ?",
+            arrayOf(sessionId.toString(), afterId.toString()),
+            null,
+            null,
+            "$COL_SAMPLE_ID ASC",
+            limit.toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(cursorToSample(cursor))
+            }
+        }
+        return list
+    }
+
     private fun cursorToSession(cursor: Cursor): TestSession {
         return TestSession(
             id = cursor.getLong(cursor.getColumnIndexOrThrow(COL_SESSION_ID)),

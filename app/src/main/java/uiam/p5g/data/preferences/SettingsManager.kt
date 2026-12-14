@@ -36,6 +36,8 @@ class SettingsManager(context: Context) {
 
         const val KEY_QOE_SERVER_URL = "key_qoe_server_url"
         const val KEY_STATS_SERVER_URL = "key_stats_server_url"
+        const val KEY_STATS_AUTO_SYNC = "key_stats_auto_sync"
+        const val KEY_STATS_AUTO_SYNC_INTERVAL = "key_stats_auto_sync_interval"
         private const val KEY_STATS_DEVICE_ID = "key_stats_device_id"
         private const val KEY_LEGACY_STATS_API_TOKEN = "key_stats_api_token"
 
@@ -124,6 +126,14 @@ class SettingsManager(context: Context) {
         get() = prefs.getString(KEY_STATS_SERVER_URL, "http://192.168.1.100:8090")
             ?: "http://192.168.1.100:8090"
         set(value) = prefs.edit().putString(KEY_STATS_SERVER_URL, value.trimEnd('/')).apply()
+
+    var isAutoSyncEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STATS_AUTO_SYNC, true)
+        set(value) = prefs.edit().putBoolean(KEY_STATS_AUTO_SYNC, value).apply()
+
+    var autoSyncIntervalSec: Int
+        get() = prefs.getInt(KEY_STATS_AUTO_SYNC_INTERVAL, 30).coerceIn(10, 3600)
+        set(value) = prefs.edit().putInt(KEY_STATS_AUTO_SYNC_INTERVAL, value.coerceIn(10, 3600)).apply()
 
     val statisticsDeviceId: String
         get() = synchronized(prefs) {

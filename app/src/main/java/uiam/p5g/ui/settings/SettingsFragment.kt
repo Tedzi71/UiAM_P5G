@@ -6,9 +6,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import uiam.p5g.R
 import uiam.p5g.data.preferences.SettingsManager
 import uiam.p5g.databinding.FragmentSettingsBinding
+import uiam.p5g.telemetry.AutoSyncManager
+import java.text.DateFormat
+import java.util.Date
 
 class SettingsFragment : Fragment() {
 
@@ -33,6 +40,24 @@ class SettingsFragment : Fragment() {
 
         loadCurrentSettings()
         setupListeners()
+        observeAutoSyncStatus()
+    }
+
+    private fun observeAutoSyncStatus() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                AutoSyncManager.status.collect { status ->
+                    val b = _binding ?: return@collect
+                    b.tvAutoSyncStatus.text = if (status == null) {
+                        "Last automatic upload: none yet"
+                    } else {
+                        val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(status.timestampMs))
+                        val outcome = if (status.success) "OK" else "failed"
+                        "Last automatic upload ($time): $outcome – ${status.message}"
+                    }
+                }
+            }
+        }
     }
 
     private fun loadCurrentSettings() {
@@ -58,6 +83,9 @@ class SettingsFragment : Fragment() {
 
         binding.etQoeServerUrl.setText(settingsManager.qoeServerUrl)
         binding.etStatsServerUrl.setText(settingsManager.statisticsServerUrl)
+        binding.switchAutoSync.isChecked = settingsManager.isAutoSyncEnabled
+        binding.tilAutoSyncInterval.visibility = if (settingsManager.isAutoSyncEnabled) View.VISIBLE else View.GONE
+        binding.etAutoSyncInterval.setText(settingsManager.autoSyncIntervalSec.toString())
     }
 
     private fun updateThemeUi() {
@@ -83,6 +111,11 @@ class SettingsFragment : Fragment() {
             binding.tilManualGateway.visibility = if (isChecked) View.GONE else View.VISIBLE
         }
 
+        binding.switchAutoSync.setOnCheckedChangeListener { _, isChecked ->
+            binding.tilAutoSyncInterval.visibility = if (isChecked) View.VISIBLE else View.GONE
+            if (!isChecked) binding.tilAutoSyncInterval.error = null
+        }
+
         binding.togglePingModeGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val isEnabled = (checkedId == R.id.btnPingOn)
@@ -106,6 +139,7 @@ class SettingsFragment : Fragment() {
         binding.tilSampleInterval.error = null
         binding.tilPingInterval.error = null
         binding.etStatsServerUrl.error = null
+        binding.tilAutoSyncInterval.error = null
 
         val statsUrl = binding.etStatsServerUrl.text?.toString()?.trim()?.trimEnd('/')
         if (statsUrl.isNullOrBlank() ||
@@ -113,6 +147,18 @@ class SettingsFragment : Fragment() {
         ) {
             binding.etStatsServerUrl.error = "Enter a valid http:// or https:// server URL"
             return
+        }
+
+        val autoSyncEnabled = binding.switchAutoSync.isChecked
+        val autoSyncInterval = if (autoSyncEnabled) {
+            val parsed = binding.etAutoSyncInterval.text?.toString()?.trim()?.toIntOrNull()
+            if (parsed == null || parsed !in 10..3600) {
+                binding.tilAutoSyncInterval.error = "Enter a value between 10 and 3600"
+                return
+            }
+            parsed
+        } else {
+            settingsManager.autoSyncIntervalSec
         }
 
         val sampleInterval = binding.etSampleInterval.text?.toString()?.trim()?.toIntOrNull()
@@ -151,6 +197,11 @@ class SettingsFragment : Fragment() {
             settingsManager.qoeServerUrl = qoeUrl
         }
         settingsManager.statisticsServerUrl = statsUrl
+        settingsManager.isAutoSyncEnabled = autoSyncEnabled
+        settingsManager.autoSyncIntervalSec = autoSyncInterval
+        if (autoSyncEnabled) {
+            AutoSyncManager.requestSync(requireContext(), "settings saved")
+        }
 
         Toast.makeText(requireContext(), "Settings saved successfully!", Toast.LENGTH_SHORT).show()
     }

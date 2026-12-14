@@ -421,7 +421,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:layout_marginBottom="10dp"
-                    android:text="Destination for manually synchronized QoS and QoE history"
+                    android:text="Destination for QoS and QoE history (automatic upload or manual sync from History)"
                     android:textColor="@color/text_secondary_dark"
                     android:textSize="12sp" />
 
@@ -441,6 +441,45 @@
                         android:text="http://192.168.1.100:8090"
                         android:textColor="@color/text_primary_dark" />
                 </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchAutoSync"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:checked="true"
+                    android:text="Upload measurements automatically"
+                    android:textColor="@color/text_primary_dark"
+                    app:thumbTint="@color/primary"
+                    app:trackTint="@color/card_border" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/tilAutoSyncInterval"
+                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="Upload interval while recording (10–3600 sec)"
+                    android:textColorHint="@color/text_secondary_dark"
+                    app:boxStrokeColor="@color/primary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/etAutoSyncInterval"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number"
+                        android:text="30"
+                        android:textColor="@color/text_primary_dark" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <TextView
+                    android:id="@+id/tvAutoSyncStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Last automatic upload: none yet"
+                    android:textColor="@color/text_secondary_dark"
+                    android:textSize="12sp" />
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

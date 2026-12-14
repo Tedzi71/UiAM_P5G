@@ -31,6 +31,7 @@ import uiam.p5g.data.preferences.SettingsManager
 import uiam.p5g.location.LocationProvider
 import uiam.p5g.qos.GatewayDetector
 import uiam.p5g.qos.GatewayPingProbe
+import uiam.p5g.telemetry.AutoSyncManager
 import uiam.p5g.telemetry.RadioCollector
 import uiam.p5g.ui.MainActivity
 
@@ -49,6 +50,7 @@ class MeasurementService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var collectionJob: Job? = null
     private var pingJob: Job? = null
+    private var autoSyncJob: Job? = null
 
     @Volatile private var latestGatewayIp: String = ""
     @Volatile private var latestLatencyMs: Double = 0.0
@@ -169,6 +171,16 @@ class MeasurementService : Service() {
             }
         }
 
+        // Periodic upload of new samples to the statistics server while recording
+        autoSyncJob = serviceScope.launch {
+            while (isActive && isRecording) {
+                delay(settingsManager.autoSyncIntervalSec * 1000L)
+                if (isRecording) {
+                    AutoSyncManager.requestSync(this@MeasurementService, "periodic upload during recording")
+                }
+            }
+        }
+
         // Independent RF & GPS Sampling loop (never blocked by ping)
         collectionJob = serviceScope.launch {
             while (isActive && isRecording) {
@@ -237,12 +249,15 @@ class MeasurementService : Service() {
         collectionJob = null
         pingJob?.cancel()
         pingJob = null
+        autoSyncJob?.cancel()
+        autoSyncJob = null
 
         radioCollector.stopListening()
         locationProvider.stopTracking()
 
         if (currentSessionId > 0) {
             dbManager.closeSession(currentSessionId)
+            AutoSyncManager.requestSync(this, "session finished")
         }
 
         if (wakeLock?.isHeld == true) {
