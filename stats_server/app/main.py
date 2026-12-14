@@ -236,12 +236,6 @@ def sync_statistics(payload: SyncData) -> dict[str, int | str]:
             )
         )
 
-    info = payload.device_info or {}
-    device_model = str(info.get("device_model") or info.get("model") or "")
-    node_name = str(info.get("node_name") or info.get("location") or "")
-    os_version = str(info.get("os_version") or info.get("android_version") or "")
-    modem_info = str(info.get("modem_info") or info.get("band") or "")
-
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute("DELETE FROM qos_sessions WHERE device_id = ?", (payload.device_id,))
@@ -260,25 +254,133 @@ def sync_statistics(payload: SyncData) -> dict[str, int | str]:
             """,
             qoe_rows,
         )
-        connection.execute(
-            """
-            INSERT INTO devices (device_id, last_sync, device_model, node_name, os_version, modem_info, source_type)
-            VALUES (?, strftime('%s', 'now') * 1000, ?, ?, ?, ?, 'app_sync')
-            ON CONFLICT(device_id) DO UPDATE SET
-                last_sync = excluded.last_sync,
-                device_model = CASE WHEN excluded.device_model != '' THEN excluded.device_model ELSE devices.device_model END,
-                node_name = CASE WHEN excluded.node_name != '' THEN excluded.node_name ELSE devices.node_name END,
-                os_version = CASE WHEN excluded.os_version != '' THEN excluded.os_version ELSE devices.os_version END,
-                modem_info = CASE WHEN excluded.modem_info != '' THEN excluded.modem_info ELSE devices.modem_info END
-            """,
-            (payload.device_id, device_model, node_name, os_version, modem_info),
-        )
+        _upsert_device(connection, payload.device_id, payload.device_info, "app_sync")
 
     return {
         "status": "ok",
         "sessions": len(session_rows),
         "samples": sample_count,
         "qoe_results": len(qoe_rows),
+    }
+
+
+def _upsert_device(connection: sqlite3.Connection, device_id: str, device_info: dict[str, Any], source_type: str) -> None:
+    info = device_info or {}
+    device_model = str(info.get("device_model") or info.get("model") or "")
+    node_name = str(info.get("node_name") or info.get("location") or "")
+    os_version = str(info.get("os_version") or info.get("android_version") or "")
+    modem_info = str(info.get("modem_info") or info.get("band") or "")
+    connection.execute(
+        """
+        INSERT INTO devices (device_id, last_sync, device_model, node_name, os_version, modem_info, source_type)
+        VALUES (?, strftime('%s', 'now') * 1000, ?, ?, ?, ?, ?)
+        ON CONFLICT(device_id) DO UPDATE SET
+            last_sync = excluded.last_sync,
+            source_type = excluded.source_type,
+            device_model = CASE WHEN excluded.device_model != '' THEN excluded.device_model ELSE devices.device_model END,
+            node_name = CASE WHEN excluded.node_name != '' THEN excluded.node_name ELSE devices.node_name END,
+            os_version = CASE WHEN excluded.os_version != '' THEN excluded.os_version ELSE devices.os_version END,
+            modem_info = CASE WHEN excluded.modem_info != '' THEN excluded.modem_info ELSE devices.modem_info END
+        """,
+        (device_id, device_model, node_name, os_version, modem_info, source_type),
+    )
+
+
+@app.get("/api/sync/state")
+def get_sync_state(device_id: str) -> dict[str, Any]:
+    """What the server already holds for a device, so clients can upload only the difference."""
+    sessions: dict[str, dict[str, Any]] = {}
+    with get_connection() as connection:
+        for row in connection.execute(
+            "SELECT session_id, session_json, samples_json FROM qos_sessions WHERE device_id = ?",
+            (device_id,),
+        ):
+            session = json.loads(row["session_json"])
+            samples = json.loads(row["samples_json"])
+            sample_ids = [s["id"] for s in samples if isinstance(s.get("id"), int)]
+            sessions[str(row["session_id"])] = {
+                "max_sample_id": max(sample_ids) if sample_ids else 0,
+                "sample_count": len(samples),
+                "end_time": int(session.get("endTime") or 0),
+                "name": str(session.get("name") or ""),
+            }
+        qoe_ids = [
+            row["result_id"]
+            for row in connection.execute("SELECT result_id FROM qoe_results WHERE device_id = ?", (device_id,))
+        ]
+    return {"device_id": device_id, "sessions": sessions, "qoe_ids": qoe_ids}
+
+
+@app.post("/api/ingest")
+def ingest_statistics(payload: SyncData) -> dict[str, int | str]:
+    """Incremental upload used by automatic sync: upserts sessions, merges samples by id, never deletes."""
+    if len(payload.sessions) > 5000 or len(payload.qoe_results) > 5000:
+        raise HTTPException(status_code=413, detail="Too many records in one upload")
+
+    for item in payload.sessions:
+        if not isinstance(item.session.get("id"), int):
+            raise HTTPException(status_code=422, detail="Each session must have an integer id")
+        if any(not isinstance(s.get("id"), int) for s in item.samples):
+            raise HTTPException(status_code=422, detail="Each sample must have an integer id")
+    for result in payload.qoe_results:
+        if not isinstance(result.get("id"), int):
+            raise HTTPException(status_code=422, detail="Each QoE result must have an integer id")
+
+    new_samples = 0
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for item in payload.sessions:
+            session_id = item.session["id"]
+            row = connection.execute(
+                "SELECT session_json, samples_json FROM qos_sessions WHERE device_id = ? AND session_id = ?",
+                (payload.device_id, session_id),
+            ).fetchone()
+            merged: dict[int, dict[str, Any]] = {}
+            session = item.session
+            if row is not None:
+                merged = {s["id"]: s for s in json.loads(row["samples_json"]) if isinstance(s.get("id"), int)}
+                # A metadata-only update must not wipe fields the client didn't resend.
+                session = {**json.loads(row["session_json"]), **item.session}
+            before = len(merged)
+            for sample in item.samples:
+                merged[sample["id"]] = sample
+            new_samples += len(merged) - before
+            samples = sorted(merged.values(), key=lambda s: (int(s.get("timestamp") or 0), s["id"]))
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO qos_sessions (device_id, session_id, start_time, session_json, samples_json)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    payload.device_id,
+                    session_id,
+                    int(session.get("startTime", 0)),
+                    json.dumps(session, separators=(",", ":"), allow_nan=False),
+                    json.dumps(samples, separators=(",", ":"), allow_nan=False),
+                ),
+            )
+        connection.executemany(
+            """
+            INSERT OR REPLACE INTO qoe_results (device_id, result_id, timestamp, result_json)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                (
+                    payload.device_id,
+                    result["id"],
+                    int(result.get("timestamp", 0)),
+                    json.dumps(result, separators=(",", ":"), allow_nan=False),
+                )
+                for result in payload.qoe_results
+            ],
+        )
+        _upsert_device(connection, payload.device_id, payload.device_info, "app_auto")
+
+    return {
+        "status": "ok",
+        "sessions": len(payload.sessions),
+        "samples": new_samples,
+        "qoe_results": len(payload.qoe_results),
     }
 
 
