@@ -3,6 +3,8 @@ package uiam.p5g.data.model
 data class QoeResult(
     val id: Long = 0,
     val timestamp: Long = System.currentTimeMillis(),
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
     val videoId: String,
     val videoName: String,
     val videoResolution: String,

@@ -21,9 +21,11 @@ import uiam.p5g.R
 import uiam.p5g.data.db.DatabaseManager
 import uiam.p5g.data.model.QoeResult
 import uiam.p5g.data.model.TestSession
+import uiam.p5g.data.preferences.SettingsManager
 import uiam.p5g.databinding.FragmentHistoryBinding
 import uiam.p5g.export.ExportManager
 import uiam.p5g.export.ImportManager
+import uiam.p5g.telemetry.StatisticsSyncClient
 import uiam.p5g.ui.MainActivity
 import uiam.p5g.ui.map.MapActivity
 
@@ -35,6 +37,7 @@ class HistoryFragment : Fragment() {
     private lateinit var dbManager: DatabaseManager
     private lateinit var exportManager: ExportManager
     private lateinit var importManager: ImportManager
+    private lateinit var settingsManager: SettingsManager
     private lateinit var sessionAdapter: SessionAdapter
     private lateinit var qoeAdapter: QoeHistoryAdapter
     private var showingQoe: Boolean = false
@@ -61,6 +64,7 @@ class HistoryFragment : Fragment() {
         dbManager = DatabaseManager.getInstance(requireContext())
         exportManager = ExportManager(requireContext())
         importManager = ImportManager(requireContext())
+        settingsManager = SettingsManager.getInstance(requireContext())
 
         sessionAdapter = SessionAdapter(
             onMapClick = { session ->
@@ -107,7 +111,59 @@ class HistoryFragment : Fragment() {
             importFileLauncher.launch(arrayOf("*/*"))
         }
 
+        binding.btnSyncStatistics.setOnClickListener {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Send measurement history?")
+                .setMessage(
+                    "This sends all saved QoS samples (including GPS coordinates) and QoE results " +
+                        "to the configured statistics server."
+                )
+                .setPositiveButton("Send") { _, _ -> syncStatistics() }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
         loadCurrentHistory()
+    }
+
+    private fun syncStatistics() {
+        binding.btnSyncStatistics.isEnabled = false
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val sessions = dbManager.getAllSessions().map { session ->
+                    session to dbManager.getSamplesForSession(session.id)
+                }
+                val qoeResults = dbManager.getAllQoeResults()
+                val result = StatisticsSyncClient().sync(
+                    baseUrl = settingsManager.statisticsServerUrl,
+                    deviceId = settingsManager.statisticsDeviceId,
+                    sessions = sessions,
+                    qoeResults = qoeResults
+                )
+                withContext(Dispatchers.Main) {
+                    if (!isAdded || _binding == null) return@withContext
+                    Toast.makeText(
+                        requireContext(),
+                        "Sent ${result.sessions} sessions, ${result.samples} samples, " +
+                            "${result.qoeResults} QoE tests",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (!isAdded || _binding == null) return@withContext
+                    Toast.makeText(
+                        requireContext(),
+                        "Statistics sync failed: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    _binding?.btnSyncStatistics?.isEnabled = true
+                }
+            }
+        }
     }
 
     private fun loadCurrentHistory() {

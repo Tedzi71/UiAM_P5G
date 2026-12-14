@@ -8,6 +8,10 @@ class SettingsManager(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
+    init {
+        prefs.edit().remove(KEY_LEGACY_STATS_API_TOKEN).apply()
+    }
+
     companion object {
         private const val PREF_NAME = "p5g_settings"
 
@@ -31,6 +35,9 @@ class SettingsManager(context: Context) {
         const val THEME_BRIGHT = "bright"
 
         const val KEY_QOE_SERVER_URL = "key_qoe_server_url"
+        const val KEY_STATS_SERVER_URL = "key_stats_server_url"
+        private const val KEY_STATS_DEVICE_ID = "key_stats_device_id"
+        private const val KEY_LEGACY_STATS_API_TOKEN = "key_stats_api_token"
 
         @Volatile
         private var instance: SettingsManager? = null
@@ -112,4 +119,17 @@ class SettingsManager(context: Context) {
     var qoeServerUrl: String
         get() = prefs.getString(KEY_QOE_SERVER_URL, "http://192.168.1.100:8080") ?: "http://192.168.1.100:8080"
         set(value) = prefs.edit().putString(KEY_QOE_SERVER_URL, value.trimEnd('/')).apply()
+
+    var statisticsServerUrl: String
+        get() = prefs.getString(KEY_STATS_SERVER_URL, "http://192.168.1.100:8090")
+            ?: "http://192.168.1.100:8090"
+        set(value) = prefs.edit().putString(KEY_STATS_SERVER_URL, value.trimEnd('/')).apply()
+
+    val statisticsDeviceId: String
+        get() = synchronized(prefs) {
+            prefs.getString(KEY_STATS_DEVICE_ID, null) ?: java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString(KEY_STATS_DEVICE_ID, it).commit()
+            }
+        }
+
 }

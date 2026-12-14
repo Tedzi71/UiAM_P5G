@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 
 class ExportManager(private val context: Context) {
 
@@ -37,26 +38,54 @@ class ExportManager(private val context: Context) {
         val errorMessage: String? = null
     )
 
-    fun exportToCsv(session: TestSession, samples: List<MeasurementSample>): ExportResult {
+    fun exportToCsv(
+        session: TestSession,
+        samples: List<MeasurementSample>,
+        deviceId: String = ""
+    ): ExportResult {
         val fileName = "P5G_Session_${session.id}_${fileDateFormat.format(Date(session.startTime))}.csv"
         return writeExportFile(fileName, "text/plain") { writer ->
             writer.write(
-                "Sample_ID,Session_ID,Timestamp_Epoch,DateTime_UTC,Latitude,Longitude,Altitude_m," +
+                "Sample_ID,Device_ID,Session_ID,Session_Name,Timestamp_Epoch,DateTime_UTC,Latitude,Longitude,Altitude_m," +
                         "Speed_kmh,Accuracy_m,Bearing_deg,Network_Type,Operator,MCC_MNC,NR_Band," +
                         "NR_ARFCN,NR_PCI,NR_NCI,SS_RSRP_dBm,SS_RSRQ_dB,SS_SINR_dB,LTE_Band,LTE_PCI," +
                         "LTE_EARFCN,LTE_RSRP_dBm,LTE_RSRQ_dB,LTE_SINR_dB,Gateway_IP,Gateway_Latency_ms," +
                         "Gateway_Jitter_ms,Packet_Loss_pct,Probe_Method,iperf_DL_Mbps,iperf_UL_Mbps\n"
             )
 
-            for (s in samples) {
+            val safeSessionName = session.name.replace("\"", "\"\"")
+            val safeDeviceId = deviceId.replace("\"", "\"\"")
+
+            for ((index, s) in samples.withIndex()) {
                 val dateStr = dateFormat.format(Date(s.timestamp))
+                val hasValidGps = s.accuracyMeters in 0.01f..15.0f &&
+                        !(index == 0 && s.speedKmh > 80.0f) &&
+                        (abs(s.latitude) > 0.1 || abs(s.longitude) > 0.1)
+
+                val latStr = if (hasValidGps) s.latitude.toString() else ""
+                val lonStr = if (hasValidGps) s.longitude.toString() else ""
+                val nrPciStr = if (s.nrPci >= 0) s.nrPci.toString() else ""
+                val nrRsrpStr = if (s.nrSsRsrp in -139..-20) s.nrSsRsrp.toString() else ""
+                val nrRsrqStr = if (s.nrSsRsrq in -39..0) s.nrSsRsrq.toString() else ""
+                val nrSinrStr = if (s.nrSsSinr in -22..60) s.nrSsSinr.toString() else ""
+                val ltePciStr = if (s.ltePci >= 0) s.ltePci.toString() else ""
+                val lteRsrpStr = if (s.lteRsrp in -139..-20) s.lteRsrp.toString() else ""
+                val lteRsrqStr = if (s.lteRsrq in -39..0) s.lteRsrq.toString() else ""
+                val lteSinrStr = if (s.lteSinr in -22..60) s.lteSinr.toString() else ""
+
+                val hasPing = s.gatewayLatencyMs > 0.0 && s.packetLossPct < 100.0 && s.probeMethod != "Pending"
+                val latMsStr = if (hasPing) s.gatewayLatencyMs.toString() else ""
+                val jitMsStr = if (hasPing) s.gatewayJitterMs.toString() else ""
+                val dlStr = if (s.iperfDlMbps > 0.0) s.iperfDlMbps.toString() else ""
+                val ulStr = if (s.iperfUlMbps > 0.0) s.iperfUlMbps.toString() else ""
+
                 writer.write(
-                    "${s.id},${s.sessionId},${s.timestamp},$dateStr,${s.latitude},${s.longitude},${s.altitude}," +
+                    "${s.id},\"$safeDeviceId\",${s.sessionId},\"$safeSessionName\",${s.timestamp},$dateStr,$latStr,$lonStr,${s.altitude}," +
                             "${s.speedKmh},${s.accuracyMeters},${s.bearingDegrees},${s.networkType},\"${s.operatorName}\"," +
-                            "${s.mccMnc},${s.nrBand},${s.nrArfcn},${s.nrPci},${s.nrNci},${s.nrSsRsrp},${s.nrSsRsrq}," +
-                            "${s.nrSsSinr},${s.lteBand},${s.ltePci},${s.lteEarfcn},${s.lteRsrp},${s.lteRsrq}," +
-                            "${s.lteSinr},${s.gatewayIp},${s.gatewayLatencyMs},${s.gatewayJitterMs},${s.packetLossPct}," +
-                            "${s.probeMethod},${s.iperfDlMbps},${s.iperfUlMbps}\n"
+                            "${s.mccMnc},${s.nrBand},${s.nrArfcn},$nrPciStr,${s.nrNci},$nrRsrpStr,$nrRsrqStr," +
+                            "$nrSinrStr,${s.lteBand},$ltePciStr,${s.lteEarfcn},$lteRsrpStr,$lteRsrqStr," +
+                            "$lteSinrStr,${s.gatewayIp},$latMsStr,$jitMsStr,${s.packetLossPct}," +
+                            "${s.probeMethod},$dlStr,$ulStr\n"
                 )
             }
         }
@@ -186,6 +215,10 @@ class ExportManager(private val context: Context) {
                 put("qoe_test_id", result.id)
                 put("timestamp_epoch", result.timestamp)
                 put("datetime_utc", dateFormat.format(Date(result.timestamp)))
+                put("location", JSONObject().apply {
+                    put("latitude", result.latitude)
+                    put("longitude", result.longitude)
+                })
                 put("video_params", JSONObject().apply {
                     put("video_id", result.videoId)
                     put("name", result.videoName)
@@ -235,31 +268,41 @@ class ExportManager(private val context: Context) {
         }
     }
 
-    fun exportQoeResultToCsv(result: QoeResult): ExportResult {
+    fun exportQoeResultToCsv(result: QoeResult, deviceId: String = ""): ExportResult {
         val fileName = "P5G_QoE_${result.id}_${fileDateFormat.format(Date(result.timestamp))}.csv"
-        return exportQoeListToCsv(fileName, listOf(result))
+        return exportQoeListToCsv(fileName, listOf(result), deviceId)
     }
 
-    fun exportAllQoeToCsv(results: List<QoeResult>): ExportResult {
+    fun exportAllQoeToCsv(results: List<QoeResult>, deviceId: String = ""): ExportResult {
         val fileName = "P5G_QoE_All_${fileDateFormat.format(Date())}.csv"
-        return exportQoeListToCsv(fileName, results)
+        return exportQoeListToCsv(fileName, results, deviceId)
     }
 
-    private fun exportQoeListToCsv(fileName: String, results: List<QoeResult>): ExportResult {
+    private fun exportQoeListToCsv(
+        fileName: String,
+        results: List<QoeResult>,
+        deviceId: String = ""
+    ): ExportResult {
         return writeExportFile(fileName, "text/plain") { writer ->
             writer.write(
-                "QoE_ID,Timestamp_Epoch,DateTime_UTC,Video_ID,Video_Name,Resolution,FPS,Codec," +
+                "QoE_ID,Device_ID,Timestamp_Epoch,DateTime_UTC,Latitude,Longitude,Video_ID,Video_Name,Resolution,FPS,Codec," +
                         "Source_Bitrate_kbps,Duration_s,Stream_Mode,Playback_Mode,Startup_Delay_ms," +
                         "Stall_Count,Total_Stall_ms,Dropped_Frames,Total_Frames,Avg_Bitrate_kbps," +
                         "Subjective_MOS,Estimated_MOS,I_Coding,I_Init,I_Stall,I_Drop," +
                         "Network_Type,NR_Band,NR_SS_RSRP_dBm,NR_SS_SINR_dB,Notes\n"
             )
+            val safeDeviceId = deviceId.replace("\"", "\"\"")
             for (r in results) {
                 val dateStr = dateFormat.format(Date(r.timestamp))
                 val safeNotes = r.notes.replace("\"", "\"\"")
                 val safeName = r.videoName.replace("\"", "\"\"")
+                val latStr = if (abs(r.latitude) > 0.1) r.latitude.toString() else ""
+                val lonStr = if (abs(r.longitude) > 0.1) r.longitude.toString() else ""
+                val rsrpStr = if (r.nrRsrp in -139..-20) r.nrRsrp.toString() else ""
+                val sinrStr = if (r.nrSinr in -22..60) r.nrSinr.toString() else ""
+
                 writer.write(
-                    "${r.id},${r.timestamp},$dateStr,${r.videoId},\"$safeName\",${r.videoResolution}," +
+                    "${r.id},\"$safeDeviceId\",${r.timestamp},$dateStr,$latStr,$lonStr,${r.videoId},\"$safeName\",${r.videoResolution}," +
                             "${r.videoFps},${r.videoCodec},${r.sourceBitrateKbps},${r.durationSec}," +
                             "${r.streamMode},${r.playbackMode},${r.startupDelayMs},${r.stallCount}," +
                             "${r.totalStallMs},${r.droppedFrames},${r.totalFrames},${r.avgBitrateKbps}," +
@@ -268,7 +311,7 @@ class ExportManager(private val context: Context) {
                             "${String.format(Locale.US, "%.3f", r.initImpairment)}," +
                             "${String.format(Locale.US, "%.3f", r.stallImpairment)}," +
                             "${String.format(Locale.US, "%.3f", r.dropImpairment)}," +
-                            "${r.networkType},${r.nrBand},${r.nrRsrp},${r.nrSinr},\"$safeNotes\"\n"
+                            "${r.networkType},${r.nrBand},$rsrpStr,$sinrStr,\"$safeNotes\"\n"
                 )
             }
         }

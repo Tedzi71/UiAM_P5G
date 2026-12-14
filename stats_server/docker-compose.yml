@@ -1,0 +1,11 @@
+services:
+  p5g-stats-server:
+    build: .
+    container_name: p5g-stats-server
+    ports:
+      - "8090:8090"
+    volumes:
+      - ./data:/app/data:z
+    environment:
+      P5G_STATS_DATA_DIR: /app/data
+    restart: unless-stopped
