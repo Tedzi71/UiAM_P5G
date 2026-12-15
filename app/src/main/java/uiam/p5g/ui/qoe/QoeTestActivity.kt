@@ -31,6 +31,7 @@ import uiam.p5g.qoe.QoePlaybackStats
 import uiam.p5g.qoe.QoePlayerController
 import uiam.p5g.qoe.QoeReferenceCache
 import uiam.p5g.qoe.ServerVideo
+import uiam.p5g.telemetry.AutoSyncManager
 import uiam.p5g.telemetry.RadioCollector
 import java.util.Locale
 
@@ -467,6 +468,7 @@ class QoeTestActivity : AppCompatActivity() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             dbManager.insertQoeResult(result)
+            AutoSyncManager.requestSync(this@QoeTestActivity, "QoE result saved")
             withContext(Dispatchers.Main) {
                 Toast.makeText(this@QoeTestActivity, "QoE result saved to History", Toast.LENGTH_SHORT).show()
                 binding.etQoeNotes.setText("")

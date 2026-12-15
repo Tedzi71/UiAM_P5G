@@ -1,5 +1,7 @@
 package uiam.p5g.telemetry
 
+import android.os.Build
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -18,6 +20,17 @@ data class StatisticsSyncResult(
     val qoeResults: Int
 )
 
+data class RemoteSessionState(
+    val maxSampleId: Long,
+    val endTime: Long,
+    val name: String
+)
+
+data class RemoteSyncState(
+    val sessions: Map<Long, RemoteSessionState>,
+    val qoeIds: Set<Long>
+)
+
 class StatisticsSyncClient {
 
     private val client = OkHttpClient.Builder()
@@ -26,38 +39,80 @@ class StatisticsSyncClient {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    /** Full sync: replaces everything the server holds for this device (manual "Send statistics"). */
     fun sync(
         baseUrl: String,
         deviceId: String,
         sessions: List<Pair<TestSession, List<MeasurementSample>>>,
         qoeResults: List<QoeResult>
-    ): StatisticsSyncResult {
-        val payload = JSONObject().apply {
-            put("device_id", deviceId)
-            put("sessions", JSONArray().apply {
-                sessions.forEach { (session, samples) ->
-                    put(JSONObject().apply {
-                        put("session", session.toJson())
-                        put("samples", JSONArray().apply {
-                            samples.forEach { put(it.toJson()) }
-                        })
-                    })
-                }
-            })
-            put("qoe_results", JSONArray().apply {
-                qoeResults.forEach { put(it.toJson()) }
-            })
-        }
+    ): StatisticsSyncResult = post(baseUrl, "/api/sync", buildPayload(deviceId, sessions, qoeResults))
 
+    /** Incremental upload: upserts sessions, merges samples by id and never deletes server data. */
+    fun ingest(
+        baseUrl: String,
+        deviceId: String,
+        sessions: List<Pair<TestSession, List<MeasurementSample>>>,
+        qoeResults: List<QoeResult>
+    ): StatisticsSyncResult = post(baseUrl, "/api/ingest", buildPayload(deviceId, sessions, qoeResults))
+
+    /** Asks the server what it already holds for this device. */
+    fun fetchState(baseUrl: String, deviceId: String): RemoteSyncState {
+        val url = "${baseUrl.trimEnd('/')}/api/sync/state".toHttpUrl().newBuilder()
+            .addQueryParameter("device_id", deviceId)
+            .build()
+        client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IOException("Statistics state request failed (${response.code}): $body")
+            }
+            val json = JSONObject(body)
+            val sessionsJson = json.optJSONObject("sessions") ?: JSONObject()
+            val sessions = sessionsJson.keys().asSequence().associate { key ->
+                val s = sessionsJson.getJSONObject(key)
+                key.toLong() to RemoteSessionState(
+                    maxSampleId = s.optLong("max_sample_id", 0L),
+                    endTime = s.optLong("end_time", 0L),
+                    name = s.optString("name", "")
+                )
+            }
+            val qoeJson = json.optJSONArray("qoe_ids") ?: JSONArray()
+            val qoeIds = (0 until qoeJson.length()).map { qoeJson.getLong(it) }.toSet()
+            return RemoteSyncState(sessions, qoeIds)
+        }
+    }
+
+    private fun buildPayload(
+        deviceId: String,
+        sessions: List<Pair<TestSession, List<MeasurementSample>>>,
+        qoeResults: List<QoeResult>
+    ) = JSONObject().apply {
+        put("device_id", deviceId)
+        put("device_info", deviceInfoJson())
+        put("sessions", JSONArray().apply {
+            sessions.forEach { (session, samples) ->
+                put(JSONObject().apply {
+                    put("session", session.toJson())
+                    put("samples", JSONArray().apply {
+                        samples.forEach { put(it.toJson()) }
+                    })
+                })
+            }
+        })
+        put("qoe_results", JSONArray().apply {
+            qoeResults.forEach { put(it.toJson()) }
+        })
+    }
+
+    private fun post(baseUrl: String, path: String, payload: JSONObject): StatisticsSyncResult {
         val request = Request.Builder()
-            .url("${baseUrl.trimEnd('/')}/api/sync")
+            .url("${baseUrl.trimEnd('/')}$path")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
         client.newCall(request).execute().use { response ->
             val responseBody = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IOException("Statistics sync failed (${response.code}): $responseBody")
+                throw IOException("Statistics upload failed (${response.code}): $responseBody")
             }
             val result = JSONObject(responseBody)
             return StatisticsSyncResult(
@@ -66,6 +121,16 @@ class StatisticsSyncClient {
                 qoeResults = result.getInt("qoe_results")
             )
         }
+    }
+
+    /** Host metadata gathered automatically so it doesn't have to be typed into the dashboard. */
+    private fun deviceInfoJson() = JSONObject().apply {
+        put("device_model", listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { !it.isNullOrBlank() }
+            .joinToString(" ")
+            .replaceFirstChar { it.uppercase() })
+        put("os_version", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        Build.getRadioVersion()?.takeIf { it.isNotBlank() }?.let { put("modem_info", it) }
     }
 
     private fun TestSession.toJson() = JSONObject().apply {

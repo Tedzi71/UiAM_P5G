@@ -25,6 +25,7 @@ import uiam.p5g.data.preferences.SettingsManager
 import uiam.p5g.databinding.FragmentHistoryBinding
 import uiam.p5g.export.ExportManager
 import uiam.p5g.export.ImportManager
+import uiam.p5g.telemetry.AutoSyncManager
 import uiam.p5g.telemetry.StatisticsSyncClient
 import uiam.p5g.ui.MainActivity
 import uiam.p5g.ui.map.MapActivity
@@ -348,6 +349,7 @@ class HistoryFragment : Fragment() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 dbManager.mergeSessions(firstId, secondId, name, deleteOriginals)
+                context?.let { AutoSyncManager.requestSync(it, "sessions merged") }
                 withContext(Dispatchers.Main) {
                     Toast.makeText(requireContext(), "Sessions merged into '$name'", Toast.LENGTH_SHORT).show()
                     loadSessions()
@@ -363,6 +365,9 @@ class HistoryFragment : Fragment() {
     private fun handleImportUri(uri: Uri) {
         lifecycleScope.launch(Dispatchers.IO) {
             val res = importManager.importFromUri(uri, dbManager)
+            if (res.isSuccess) {
+                context?.let { AutoSyncManager.requestSync(it, "logs imported") }
+            }
             withContext(Dispatchers.Main) {
                 if (!isAdded || _binding == null) return@withContext
                 if (res.isSuccess) {
